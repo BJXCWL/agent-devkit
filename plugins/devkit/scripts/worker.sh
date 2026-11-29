@@ -42,13 +42,13 @@ agy_models() {  # 当前账号可用的模型 ID，缓存一天（agy models 要
   printf '%s\n' "$list"
 }
 
-# 档位：quick 简单定位 → Gemini Flash Medium；default 截图/设计稿/长文档 → Gemini Neon High；deep 跨模块推理 → Gemini Neon XHigh
-# （Neon 是 Gemini 4 里编码和看图都最强的；没有 Neon 时退到任一非 Flash 的同档）
+# 档位：quick 简单定位 → Gemini 4 Hydrogen Medium；default 截图/设计稿/长文档 → Gemini 4 Neon High；deep 跨模块推理 → Gemini 4 Neon XHigh
+# （Neon 是 Gemini 4 里编码和看图都最强的；没有 Neon 时退到任一非 Flash 的同档；不用 Flash）
 agy_pick() {  # $1 = 档位或模型 ID，其余 = 可用模型列表；输出模型 ID，档位无匹配时不输出
   local want=$1; shift
   local list; list=$(printf '%s\n' "$@")
   case "$want" in
-    quick) grep -E '^gemini-.*flash.*-medium$' <<<"$list" | head -1 ;;
+    quick) grep -E '^gemini-.*hydrogen-medium$' <<<"$list" | head -1 ;;
     default) { grep -E '^gemini-.*neon-high$' <<<"$list"; grep -E '^gemini-.*-high$' <<<"$list" | grep -v flash; } | head -1 ;;
     deep) { grep -E '^gemini-.*neon-xhigh$' <<<"$list"; grep -E '^gemini-.*-xhigh$' <<<"$list" | grep -v flash; } | head -1 ;;
     *) grep -Fx -- "$want" <<<"$list" | head -1 ;;

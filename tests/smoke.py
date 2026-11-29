@@ -114,7 +114,7 @@ with tempfile.TemporaryDirectory() as tmp:
     # 档位与模型 ID 按可用列表解析；不传 = default
     # Neon 排在列表后面也优先选它
     for want, model in [(None, "gemini-4-neon-high"), ("default", "gemini-4-neon-high"),
-                        ("quick", "gemini-3.8-flash-medium"), ("deep", "gemini-4-neon-xhigh"),
+                        ("quick", "gemini-4-hydrogen-medium"), ("deep", "gemini-4-neon-xhigh"),
                         ("claude-sonnet-4-6", "claude-sonnet-4-6")]:
         extra = {"DEVKIT_AGY_MODEL": want} if want else {}
         result = run("evidence", enable=("agy",), **extra)

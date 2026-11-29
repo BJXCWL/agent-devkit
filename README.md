@@ -68,14 +68,14 @@ Claude DevKit 将 **Claude Code × GPT（Codex）× Gemini** 的多模型协同�
 
 插件内置 **6 个全生命周期自动触发技能（Skills）** 与 **2 个运维诊断命令（Commands）**。在 Git 仓库中直接用自然语言提出对应诉求即可自动匹配，也可随时通过斜杠命令显式调用：
 
-| 阶段 | 技能 / 命令 | 触发方式 | 核心最佳实践 | 关键产出物 | 底层调用与模型策略 |
+| 阶段 | 技能 / 命令 | 触发方式 | 核心最佳实践（融合业界标杆） | 关键产出物 | 底层调用与模型策略 |
 | :--- | :--- | :---: | :--- | :--- | :--- |
-| **01 · 需求调研** | [`/devkit:discover`](plugins/devkit/skills/discover/SKILL.md) | 自动 / 手动 | **Spec-Driven + Grill-Me**：先读代码再聚焦追问 3–5 个核心边界 | 范围边界、业务规则、可验证验收标准（AC） | `worker.sh evidence`（`agy default` 只读提取原型/长文档） |
-| **02 · 架构设计** | [`/devkit:architect`](plugins/devkit/skills/architect/SKILL.md) | 自动 / 手动 | **Plan Before Code + ADR**：先定模块边界、数据流与接口契约 | 架构图、ADR 方案对比、原子化实施拆解 | `worker.sh evidence`（`agy deep`）+ `agent-worker --plan` |
-| **03 · 前端 UI/UX** | [`/devkit:uiux`](plugins/devkit/skills/uiux/SKILL.md) | 自动 / 手动 | **Design System First + A11y**：复用现有 Token、全状态矩阵与视觉验收 | 交互状态矩阵、组件实现、响应式与可访问性核查 | `worker.sh evidence`（`agy default` 看图）+ `DEVKIT_MODEL=visual` |
-| **04 · 开发实现** | [`/devkit:dev`](plugins/devkit/skills/dev/SKILL.md) | 自动 / 手动 | **Explore → Plan → Code → Verify**：单任务派工、独立 worktree、读 diff 验收 | 工作区改动、测试证据、审核结论（`--verdict`） | `worker.sh implement` + `worker.sh verify` + `agent-worker --review` |
-| **05 · Bug 排查** | [`/devkit:debug`](plugins/devkit/skills/debug/SKILL.md) | 自动 / 手动 | **Systematic Debugging**：无复现不猜因、无根因不改码、二次失败熔断 | 失败复现用例、根因结论、最小修复与回归测试 | `worker.sh verify` + `agy deep` + `DEVKIT_MODEL=deep` |
-| **06 · 独立审查** | [`/devkit:review`](plugins/devkit/skills/review/SKILL.md) | 自动 / 手动 | **Multi-Axis Isolated Review**：规格 / 正确性 / 安全性能 / 可维护性四轴核查 | `P0 / P1 / P2` 分级问题清单（含行号与复现条件） | `agent-worker --review`（默认 `ocr`）+ `worker.sh verify` |
+| **01 · 需求调研** | [`/devkit:discover`](plugins/devkit/skills/discover/SKILL.md) | 自动 / 手动 | **Spec-Kit / BMAD / Brainstorming**：项目宪章对齐、分级深度、先给 2–3 思路 + 3–5 问聚焦澄清 | 范围边界、核心旅程、可验证 AC 契约 | `worker.sh evidence`（`agy default` 只读提取原型/长文档） |
+| **02 · 架构设计** | [`/devkit:architect`](plugins/devkit/skills/architect/SKILL.md) | 自动 / 手动 | **Plan Before Code + ADR + DAG Tasks**：先锁类型/不变量契约、≥2 方案权衡、依赖拆解 | 架构图、ADR 方案对比、DAG 原子任务 | `worker.sh evidence`（`agy deep`）+ `agent-worker --plan` |
+| **03 · 前端 UI/UX** | [`/devkit:uiux`](plugins/devkit/skills/uiux/SKILL.md) | 自动 / 手动 | **OJO / Frontend-Design / Impeccable / Vercel Guidelines**：先定形再编码、AI Slop 自检、OKLCH/Tinted Neutrals、A11y 与表单红线（含 [审计清单](plugins/devkit/skills/uiux/references/web-ui-checklist.md)） | Token 契约、6 状态矩阵、组件隔离实现与视觉审计 | `worker.sh evidence`（`agy default` 看图）+ `DEVKIT_MODEL=visual` |
+| **04 · 开发实现** | [`/devkit:dev`](plugins/devkit/skills/dev/SKILL.md) | 自动 / 手动 | **Superpowers TDD + Verification Before Completion**：失败测试先行、单写者纪律、最终版本实证验收 | 工作区改动、实测证据、审核结论（`--verdict`） | `worker.sh implement` + `worker.sh verify` + `agent-worker --review` |
+| **05 · Bug 排查** | [`/devkit:debug`](plugins/devkit/skills/debug/SKILL.md) | 自动 / 手动 | **Systematic Debugging + Silent Failure Hunter**：最小复现先行、静默吞错排查、二次失败熔断与防复发总结 | 失败复现用例、根因结论、最小修复与回归测试 | `worker.sh verify` + `agy deep` + `DEVKIT_MODEL=deep` |
+| **06 · 独立审查** | [`/devkit:review`](plugins/devkit/skills/review/SKILL.md) | 自动 / 手动 | **PR-Review-Toolkit 五轴审查 + Confidence ≥ 80**：规格/静默失败/类型安全/测试/简洁度分轴核查，高信噪比过滤误报（含 [评分标尺](plugins/devkit/skills/review/references/review-rubric.md)） | `P0 / P1` 高置信度问题清单（含行号、置信度与复现条件） | `agent-worker --review`（默认 `ocr`）+ `worker.sh verify` |
 | **运维 · 环境诊断** | [`/devkit:doctor`](plugins/devkit/commands/doctor.md) | 手动 | 零模型调用的一键健康检查 | CLI 版本、执行者配额冷却态、`agy` 模型档位映射 | `worker.sh doctor` |
 | **运维 · 名额观测** | [`/devkit:status`](plugins/devkit/commands/status.md) | 手动 | 跨会话实时任务与最近验证可信复用检查 | 活动/排队任务、自调上限、负载读数、Git 验证指纹 | `worker.sh status` |
 
@@ -97,22 +97,22 @@ Claude DevKit 将 **Claude Code × GPT（Codex）× Gemini** 的多模型协同�
    - 输出按顺序可独立验证的原子任务列表，无缝交棒给 `dev`。
 
 3. **前端 UI/UX 设计（`uiux`）**
-   - 先盘点项目既有 Design Tokens、组件库与断点规范；拒绝默认模板感与硬编码魔法色值。
-   - 明确覆盖 6 类界面状态：默认态、加载态、空态、错误态与重试、禁用态、极端数据溢出态，并核查键盘焦点与 WCAG AA 对比度。
-   - 有设计稿或截图时先用 `agy` 拆解布局与间距，再用 `DEVKIT_MODEL=visual` 组件隔离实现，最后经 `verify` 跑构建与 E2E 验收。
+   - 吸收 `ojo.art` 的角色化设计迭代思路与 Anthropic `frontend-design` / `impeccable` / `ui-ux-pro-max` / Vercel `web-interface-guidelines` 精华：**先定形（Shape）再编码（Build）**，产出紧凑 Token 与线框并支持局部精调，不推倒重来。
+   - 内置 [web-ui-checklist.md](plugins/devkit/skills/uiux/references/web-ui-checklist.md) 渐进式审计清单：自动校准 AI 模板味（拒绝紫蓝渐变、死灰、卡片套卡片与廉价动效，优先 OKLCH + Tinted Neutrals，大胆只花在一处焦点），并逐项核查 A11y、4.5:1 对比度、表单粘贴自由、`prefers-reduced-motion`、禁 `transition: all` 与 CLS 防抖。
+   - 有设计稿或截图时先用 `agy` 多模态拆解，再用 `DEVKIT_MODEL=visual` 组件隔离实现，最后经 `verify` 跑构建与视觉验收。
 
 4. **开发实现（`dev`）**
-   - 严格单写者纪律：派工执行者写入代码期间，宿主会话不同时修改同一棵工作树；多会话并发改同一仓库时各自使用独立 Git worktree。
+   - 新行为逻辑优先采用 **TDD（失败测试先行 → 最小实现 → 清理）** 与严格单写者纪律；多会话并发改同一仓库时各自使用独立 Git worktree。
    - 执行者中途额度耗尽自动整理未提交改动、历史返工意见与最后进展为 `handover.md`，平滑交接给下一个可用执行者续做。
-   - 交付前读取真实 diff、校验同一 Git 版本的验证证明、记录 `--verdict` 并补跑一次独立审查。
+   - 执行 **Verification Before Completion** 铁律：严禁凭推理宣称测试通过，必须在最终代码版本上实测验证、读 diff、记 `--verdict` 并补跑独立审查。
 
 5. **Bug 排查修复（`debug`）**
-   - 铁律：**先复现 → 再证因 → 后修复 → 补回归**。动代码前必须用一句话讲清「触发条件 + 根因位置 + 错误机理」。
-   - 熔断机制：同一问题连续两次修复未果，立即停止打补丁，重新核查前置假设与上游调用链。
+   - 铁律：**先复现 → 再证因 → 后修复 → 补回归**。重点排查静默失败（吞错、空 `catch`、虚假 fallback、竞态与脏缓存）；动代码前必须讲清「触发条件 + 根因位置 + 错误机理」。
+   - 熔断机制：同一问题连续两次修复未果，立即停止打补丁并推翻前置假设；修复后沉淀一句话防复发要点。
 
 6. **独立代码审查（`review`）**
-   - 逻辑正确性与代码风格分轴独立核查，避免格式通过掩盖竞态、越权、资源泄漏或规格偏离。
-   - 所有缺陷按 `P0 / P1 / P2` 分级，必须附带 `文件:行号`、触发条件、实际/期望行为，禁止输出未核实的臆测建议。
+   - 按「规格符合度 / 正确性与静默失败 / 类型安全性能 / 测试有效性 / 简洁度与规范」五轴正交核查，避免格式通过掩盖核心逻辑或静默吞错。
+   - 引入 [review-rubric.md](plugins/devkit/skills/review/references/review-rubric.md) 的 **Confidence Scoring ≥ 80 降噪门槛**，仅输出经源码核实的高置信度 `P0 (91–100)` / `P1 (80–90)` 问题并附 `文件:行号` 与复现条件。
 
 </details>
 
@@ -265,12 +265,16 @@ claude-devkit/
 │       │   ├── capacity.py           # 系统负载采样、自调名额池与进程树托管
 │       │   └── worker.sh             # 统一调度入口（doctor/status/verify/implement/evidence）
 │       └── skills/
-│           ├── discover/SKILL.md     # 01 · 需求调研与规格澄清
-│           ├── architect/SKILL.md    # 02 · 架构设计与 ADR 决策
-│           ├── uiux/SKILL.md         # 03 · 前端 UI/UX 设计与视觉验收
-│           ├── dev/SKILL.md          # 04 · 开发实现闭环
-│           ├── debug/SKILL.md        # 05 · 系统化 Bug 排查与根因修复
-│           └── review/SKILL.md       # 06 · 多维度独立代码审查
+│           ├── discover/SKILL.md                  # 01 · 需求调研与规格澄清
+│           ├── architect/SKILL.md                 # 02 · 架构设计与 ADR / DAG 拆解
+│           ├── uiux/
+│           │   ├── SKILL.md                       # 03 · 前端 UI/UX 设计与视觉验收
+│           │   └── references/web-ui-checklist.md #    └ AI Slop 校准与 Web 工程审计清单
+│           ├── dev/SKILL.md                       # 04 · TDD 开发实现与实证验收闭环
+│           ├── debug/SKILL.md                     # 05 · 系统化 Bug 排查与根因修复
+│           └── review/
+│               ├── SKILL.md                       # 06 · 五轴独立审查与高信噪比过滤
+│               └── references/review-rubric.md    #    └ 置信度 ≥80 评分标尺与静默失败核查表
 ├── tests/
 │   ├── smoke.py                      # 全技能清单、路由、查证降级与输入安全离线测试
 │   ├── capacity_test.py              # 多进程并发排队、自调上限、双通道与进程树清理测试
