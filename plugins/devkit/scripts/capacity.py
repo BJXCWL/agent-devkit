@@ -20,11 +20,20 @@ from pathlib import Path
 
 CACHE_SECONDS = 20
 WAIT_SECONDS = 120
-CPU_LIMIT, MEMORY_LIMIT = 90, 85          # first job: start unless the machine is already saturated
-EXTRA_CPU_LIMIT, EXTRA_MEMORY_LIMIT = 75, 80  # each additional job needs this much headroom
+CPU_LIMIT, MEMORY_LIMIT = 90, 85          # first local build: start unless the machine is already saturated
+EXTRA_CPU_LIMIT, EXTRA_MEMORY_LIMIT = 75, 80  # each additional local build needs this much headroom
+REMOTE_CPU_LIMIT, REMOTE_MEMORY_LIMIT = 98, 96  # remote LLM calls use minimal local CPU/RAM
+MIN_AVAIL_GB = 1.5                        # first local build needs at least this much free RAM to avoid pagefile thrash
+EXTRA_MIN_AVAIL_GB = 2.5                  # additional local builds need extra RAM headroom
+FULL_MIN_AVAIL_GB = 3.0                   # full suites / E2E need more RAM headroom
+REMOTE_MIN_AVAIL_GB = 0.6                 # remote API calls only pause near OOM
 CPUS_PER_SLOT, GB_PER_SLOT = 4, 6         # hardware ceiling: min(logical CPUs / 4, RAM GB / 6)
 COMFORT_CPU, COMFORT_MEMORY = 50, 65      # load this low at the learned ceiling lets it grow by one
 FULL_SLOTS = 1                            # full verifications queue in their own lane, one at a time
+REMOTE_RAMP_SECONDS = 2.0                 # remote calls don't spike local load; short ramp keeps multi-session snappy
+BELOW_NORMAL_PRIORITY_CLASS = 0x00004000
+IDLE_PRIORITY_CLASS = 0x00000040
+NORMAL_PRIORITY_CLASS = 0x00000020
 
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 
@@ -58,8 +67,9 @@ def sample():
         if not kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
             raise OSError(ctypes.get_last_error(), "GlobalMemoryStatusEx")
         memory = int(status.load)
+        avail_gb = round(status.avail / 2**30, 1)
         if 0 <= cpu <= 100 and 0 <= memory <= 100:
-            return {"source": "Windows", "cpu": cpu, "memory": memory}
+            return {"source": "Windows", "cpu": cpu, "memory": memory, "avail_gb": avail_gb}
     except (OSError, ValueError, AttributeError):
         pass
     return {"source": "Windows"}
@@ -99,9 +109,56 @@ def recent(root, changed=0):
     return data
 
 
-def pressure(data, running=0):
+def pressure(data, running=0, lane_kind="normal"):
+    if lane_kind == "remote":
+        if data.get("cpu", 0) >= REMOTE_CPU_LIMIT or data.get("memory", 0) >= REMOTE_MEMORY_LIMIT:
+            return True
+        return "avail_gb" in data and data["avail_gb"] < REMOTE_MIN_AVAIL_GB
     cpu, memory = (CPU_LIMIT, MEMORY_LIMIT) if running == 0 else (EXTRA_CPU_LIMIT, EXTRA_MEMORY_LIMIT)
-    return data.get("cpu", 0) >= cpu or data.get("memory", 0) >= memory
+    if data.get("cpu", 0) >= cpu or data.get("memory", 0) >= memory:
+        return True
+    if "avail_gb" in data:
+        override = os.environ.get("DEVKIT_MIN_AVAIL_GB", "")
+        if override.replace(".", "", 1).isdigit():
+            min_gb = float(override)
+        elif lane_kind == "full":
+            min_gb = FULL_MIN_AVAIL_GB
+        else:
+            min_gb = MIN_AVAIL_GB if running == 0 else EXTRA_MIN_AVAIL_GB
+        if data["avail_gb"] < min_gb:
+            return True
+    return False
+
+
+def remote_ceiling(hw_cap):
+    override = os.environ.get("DEVKIT_REMOTE_SLOTS", "")
+    if override.isdigit() and int(override) > 0:
+        return int(override)
+    return max(4, hw_cap * 2)
+
+
+def elastic_jobs(running_local=0, full=False):
+    """Give a solo local build multiple cores so it finishes fast; throttle down to 1 when concurrent."""
+    override = os.environ.get("DEVKIT_BUILD_JOBS", "")
+    if override.isdigit() and int(override) > 0:
+        return int(override)
+    if running_local > 0:
+        return 1
+    cpus = os.cpu_count() or 2
+    # Solo build: use up to 4 threads (leave P-cores / headroom for foreground IDE & Claude sessions)
+    return max(2, min(4, cpus // 4)) if not full else max(2, min(4, cpus // 3))
+
+
+def priority_flag(lane_kind):
+    """Lower local compile/test priority so foreground IDE, browser, and Claude sessions stay responsive."""
+    if lane_kind == "remote":
+        return 0
+    pref = os.environ.get("DEVKIT_PRIORITY", "below_normal").strip().lower()
+    if pref == "normal":
+        return NORMAL_PRIORITY_CLASS
+    if pref == "idle":
+        return IDLE_PRIORITY_CLASS
+    return BELOW_NORMAL_PRIORITY_CLASS
 
 
 def ceiling():
@@ -114,14 +171,17 @@ def ceiling():
     return max(1, min((os.cpu_count() or 1) // CPUS_PER_SLOT, int(gb // GB_PER_SLOT)))
 
 
-def ramp_seconds():
+def ramp_seconds(lane_kind="normal"):
     value = os.environ.get("DEVKIT_RAMP_SECONDS", "")
-    return float(value) if value.replace(".", "", 1).isdigit() else 15.0
+    if value.replace(".", "", 1).isdigit():
+        return float(value)
+    return REMOTE_RAMP_SECONDS if lane_kind == "remote" else 15.0
 
 
 def summary(data):
     if "cpu" in data:
-        return f"{data['source']} CPU {data['cpu']}%，内存 {data['memory']}%"
+        avail = f"（可用 {data['avail_gb']} GB）" if "avail_gb" in data else ""
+        return f"{data['source']} CPU {data['cpu']}%，内存 {data['memory']}%{avail}"
     return f"{data['source']} 主机指标不可用，使用单任务限流"
 
 
@@ -200,8 +260,9 @@ def _plan_level(command):
 
 
 def lane(action, command):
-    """Full verifications (slow, whole test suites) get their own lane so they never hold the
-    slots that short targeted runs need."""
+    """Separate remote LLM calls (IO-bound), local builds/tests (CPU/RAM-bound), and full suites."""
+    if action in ("implement", "evidence"):
+        return "remote"
     if action != "verify":
         return "normal"
     words = " ".join(command).lower().replace('"', " ").replace("'", " ").split()
@@ -360,22 +421,31 @@ def effective_cap(state, hw_cap):
     return max(1, min(hw_cap, state.get("learned_cap", hw_cap)))
 
 
-def admission_note(root, hw_cap, running, learn=False, others=(), full=False):
-    """Decide whether one more job may start in its lane (running = jobs in that lane, others = jobs
-    in the other lane). With learn=True (admission lock held) the learned ceiling of the normal lane
-    drops to the concurrency that just overloaded the machine and climbs back one step at a time
-    while the machine stays comfortably idle at that ceiling. A running full verification takes the
-    blame for its own load, so it never lowers the normal ceiling."""
+def admission_note(root, hw_cap, running, learn=False, others=(), full=False, remote=False):
+    """Decide whether one more job may start in its lane.
+    - remote lane (implement/evidence): IO-bound, isolated from local compile/test throttling.
+    - normal lane (targeted verify): dynamic learned ceiling + anti-pagefile-thrash RAM guard.
+    - full lane (full suites/E2E): isolated single slot so it never blocks short runs or lowers normal cap."""
     state = read_json(root / "state.json")
-    cap, n = (FULL_SLOTS if full else effective_cap(state, hw_cap)), len(running)
+    lane_kind = "remote" if remote else ("full" if full else "normal")
+    if remote:
+        cap = remote_ceiling(hw_cap)
+    elif full:
+        cap = FULL_SLOTS
+    else:
+        cap = effective_cap(state, hw_cap)
+    n = len(running)
     if n >= cap:
+        if remote:
+            return f"远程派工通道已占用 {n}/{cap}", None
         return (f"全量验证通道已占用 {n}/{cap}" if full else f"名额已满 {n}/{cap}"), None
     total = n + len(others)
-    if total and time.time() - state.get("started", 0) < ramp_seconds():
+    started_key = "remote_started" if remote else "started"
+    if total and time.time() - state.get(started_key, 0) < ramp_seconds(lane_kind):
         return "刚启动了任务，等它的负载反映到读数", None
     data = recent(root, state.get("changed", 0))
-    busy = pressure(data, total)
-    if learn and not full and "cpu" in data:
+    busy = pressure(data, total, lane_kind=lane_kind)
+    if learn and not full and not remote and "cpu" in data:
         learned = cap
         if busy and n > 0 and not others:
             learned = n
@@ -391,20 +461,25 @@ def admission_note(root, hw_cap, running, learn=False, others=(), full=False):
 def status(root):
     now = time.time()
     hw_cap = ceiling()
+    rem_cap = remote_ceiling(hw_cap)
     held, _, running = claim(root, hw_cap)
     release(held)
     held, _, fulls = claim(root, FULL_SLOTS, "full")
     release(held)
+    held, _, remotes = claim(root, rem_cap, "remote")
+    release(held)
     note, data = admission_note(root, hw_cap, running, others=fulls)
     cap = effective_cap(read_json(root / "state.json"), hw_cap)
-    head = (f"执行名额 {len(running)}/{cap}（硬件上限 {hw_cap}，按近期负载自调；放行看实时负载）"
-            f" · 全量验证通道 {len(fulls)}/{FULL_SLOTS}")
+    jobs_now = elastic_jobs(len(running) + len(fulls))
+    head = (f"执行名额 {len(running)}/{cap}（硬件上限 {hw_cap}，弹性配核 {jobs_now}）"
+            f" · 全量验证通道 {len(fulls)}/{FULL_SLOTS} · 远程派工通道 {len(remotes)}/{rem_cap}")
     print(head + " · " + (summary(data) + " · " if data else "") + ("暂缓：" + note if note else "可启动"))
-    for kind, jobs in (("运行", running), ("运行·全量", fulls)):
+    for kind, jobs in (("运行", running), ("运行·全量", fulls), ("运行·远程", remotes)):
         for job in sorted(jobs, key=lambda j: j.get("started", 0)):
             print(f"{kind} · " + (description(job, now) if "started" in job else "正在派工"))
     for job in waiting_jobs(root):
-        print(("等待·全量" if job.get("lane") == "full" else "等待") + " · " + description(job, now))
+        prefix = "等待·全量" if job.get("lane") == "full" else ("等待·远程" if job.get("lane") == "remote" else "等待")
+        print(prefix + " · " + description(job, now))
     proof = read_json(proof_path(root))
     if proof:
         print(f"本目录最近验证 · {proof['command']} · 退出码 {proof['exit']} · {proof['duration']:.1f} 秒"
@@ -426,7 +501,7 @@ def label(action, command):
 
 # ---------- run ----------
 
-def execute(command, env, slot_data, job):
+def execute(command, env, slot_data, job, lane_kind="normal"):
     stop = []
 
     def cancel(sig, frame):
@@ -436,8 +511,8 @@ def execute(command, env, slot_data, job):
     saved = {sig: signal.signal(sig, cancel) for sig in sigs}
     child, tree = None, None
     try:
-        child = subprocess.Popen(resolve(command), env=env,
-                                 creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
+        flags = subprocess.CREATE_NEW_PROCESS_GROUP | priority_flag(lane_kind)
+        child = subprocess.Popen(resolve(command), env=env, creationflags=flags)
         tree = kill_tree_job(child)
         job["pid"] = child.pid
         write_json(slot_data, job)
@@ -474,9 +549,11 @@ def run(action, command):
         write_json(proof_path(root), {"command": cmd_label, "before": before, "after": revision(),
                    "exit": code, "duration": time.monotonic() - start, "ended": time.time()})
     if action == "verify" and env.get("DEVKIT_ACTIVE_JOB"):
-        # Called from inside a running job (e.g. Codex running tests): reuse its slot.
+        # Called from inside a running local slot: reuse its slot directly.
+        # Called from inside a remote slot (e.g. Codex running tests): still check parent exists,
+        # and reuse slot only if outer already holds a local build slot; otherwise fall through to build lane.
         for _ in range(40):
-            for path in [*root.glob("slot-*.json"), *root.glob("full-*.json")]:
+            for path in [*root.glob("slot-*.json"), *root.glob("full-*.json"), *root.glob("remote-*.json")]:
                 parent = read_json(path)
                 if parent.get("id") == env["DEVKIT_ACTIVE_JOB"] and pid_alive(parent.get("owner", 0)):
                     start, before = time.monotonic(), revision()
@@ -490,12 +567,14 @@ def run(action, command):
     deadline = time.monotonic() + (float(wait) if wait.replace(".", "", 1).isdigit() else WAIT_SECONDS)
     job_lane = lane(action, command)
     full = job_lane == "full"
+    remote = job_lane == "remote"
     job = {"id": uuid.uuid4().hex, "cwd": str(Path.cwd()), "pid": os.getpid(), "owner": os.getpid(),
            "session": env.get("DEVKIT_SESSION") or f"终端-{os.getppid()}",
            "queued": time.time(), "command": cmd_label, "lane": job_lane}
     ticket = root / f"wait-{job['id']}.json"
     write_json(ticket, job)
     previous = None
+    active_local_others = 0
     try:
         with (root / "admit.lock").open("a+b") as admit:
             while True:
@@ -505,20 +584,29 @@ def run(action, command):
                     continue
                 try:
                     cap = ceiling()
-                    held, _, normals = claim(root, cap)
-                    if full:
-                        release(held)
-                        slot, slot_path, running = claim(root, FULL_SLOTS, "full")
-                        others = normals
+                    if remote:
+                        slot, slot_path, running = claim(root, remote_ceiling(cap), "remote")
+                        others = ()
+                        reason, _ = admission_note(root, cap, running, learn=False, others=others, remote=True)
                     else:
-                        slot, slot_path, running = held, _, normals
-                        held, _, others = claim(root, FULL_SLOTS, "full")
-                        release(held)
-                    reason, _ = admission_note(root, cap, running, learn=True, others=others, full=full)
+                        held, held_path, normals = claim(root, cap)
+                        if full:
+                            release(held)
+                            slot, slot_path, running = claim(root, FULL_SLOTS, "full")
+                            others = normals
+                        else:
+                            slot, slot_path, running = held, held_path, normals
+                            held, _, others = claim(root, FULL_SLOTS, "full")
+                            release(held)
+                        active_local_others = len(running) + len(others)
+                        reason, _ = admission_note(root, cap, running, learn=True, others=others, full=full)
                     if reason is None:
                         now = time.time()
-                        write_json(root / "state.json",
-                                   {**read_json(root / "state.json"), "started": now, "changed": now})
+                        st = read_json(root / "state.json")
+                        if remote:
+                            write_json(root / "state.json", {**st, "remote_started": now})
+                        else:
+                            write_json(root / "state.json", {**st, "started": now, "changed": now})
                         job["started"] = now
                         write_json(slot_path.with_suffix(".json"), job)
                     else:
@@ -533,28 +621,35 @@ def run(action, command):
                 if time.monotonic() >= deadline:
                     print("本轮未启动。名额或主机负载恢复后可重新派工。", file=sys.stderr)
                     return 75
-                time.sleep(0.5 if reason.startswith(("名额已满", "全量验证通道")) else 2)
+                time.sleep(0.5 if reason.startswith(("名额已满", "全量验证通道", "远程派工通道")) else 2)
         ticket.unlink(missing_ok=True)
-        for key in ("CMAKE_BUILD_PARALLEL_LEVEL", "CTEST_PARALLEL_LEVEL", "CARGO_BUILD_JOBS"):
-            env.setdefault(key, "1")
+        if not remote:
+            jobs_str = str(elastic_jobs(active_local_others, full=full))
+            for key in ("CMAKE_BUILD_PARALLEL_LEVEL", "CTEST_PARALLEL_LEVEL", "CARGO_BUILD_JOBS", "RAYON_NUM_THREADS"):
+                env.setdefault(key, jobs_str)
+            node_mem = os.environ.get("DEVKIT_NODE_MEM_MB") or ("4096" if full else "3072")
+            node_opts = env.get("NODE_OPTIONS", "")
+            if "--max-old-space-size" not in node_opts and node_mem.isdigit():
+                env["NODE_OPTIONS"] = f"{node_opts} --max-old-space-size={node_mem}".strip()
         env["DEVKIT_ACTIVE_JOB"] = job["id"]
         try:
             start = time.monotonic()
             before = revision() if action == "verify" else None
-            code = execute(command, env, slot_path.with_suffix(".json"), job)
+            code = execute(command, env, slot_path.with_suffix(".json"), job, lane_kind=job_lane)
             if action == "verify":
                 verify_result(start, before, code)
             return code
         finally:
             write_json(slot_path.with_suffix(".json"), {})
-            with (root / "admit.lock").open("a+b") as admit:
-                for _ in range(100):
-                    if try_lock(admit):
-                        break
-                    time.sleep(0.05)
-                state = read_json(root / "state.json")
-                write_json(root / "state.json", {**state, "changed": time.time()})
-                unlock(admit)
+            if not remote:
+                with (root / "admit.lock").open("a+b") as admit:
+                    for _ in range(100):
+                        if try_lock(admit):
+                            break
+                        time.sleep(0.05)
+                    state = read_json(root / "state.json")
+                    write_json(root / "state.json", {**state, "changed": time.time()})
+                    unlock(admit)
             release(slot)
     finally:
         ticket.unlink(missing_ok=True)

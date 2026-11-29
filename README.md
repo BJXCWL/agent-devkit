@@ -228,20 +228,19 @@ claude plugin uninstall devkit@claude-devkit
 
 ## 底层执行引擎
 
-### 动态执行名额池（`capacity.py`）
+### 动态执行名额池与本地资源调度（`capacity.py`）
 
-所有 Claude Code 会话共享 `~/.local/state/claude-devkit`（或 `$XDG_STATE_HOME/claude-devkit`）下的锁与状态文件，直接读取系统级实时负载（不拉起额外 Shell 探测进程，降低采样开销）：
+针对多会话并发下「编译测试卡顿、内存换页雪崩、远程派工被误拦」等痛点，所有会话共享 `~/.local/state/claude-devkit`（或 `$XDG_STATE_HOME/claude-devkit`）下的三通道调度器，直接读取系统级实时 CPU、内存占比与**剩余可用物理内存（`avail_gb`）**（完整提速清单见 [resource-optimization.md](plugins/devkit/references/resource-optimization.md)）：
 
 | 机制 | 设计细节 |
 | :--- | :--- |
-| **硬件上限** | 运行时按本机硬件计算 `max(1, min(逻辑线程数 ÷ 4, 内存 GB ÷ 6))`（如 16 线程、32 GB 内存 → `4`） |
-| **自学习上限** | 并发 `N` 个任务导致过载时，自动将学习上限降至 `N`；在上限处长期空闲（CPU < 50% 且内存 < 65%）时逐步回升至硬件上限 |
-| **实时准入阈值** | 空闲状态（0 任务）：CPU < 90% 且内存 < 85% 放行；已有运行任务：需 CPU < 75% 且内存 < 80% 才允许追加 |
-| **启动观察缓冲** | 新任务启动后等待 `15s`（`DEVKIT_RAMP_SECONDS`），待其真实负载反映到系统计数器后再放行下一个任务 |
-| **常规 / 全量双通道** | 含 `-Full` / `--full` 或全量验证目标的任务走独立全量通道（并发 `1`），既不阻塞常规短任务，也不拉低常规通道学习上限 |
-| **嵌套验证复用** | 活动任务内部触发 `verify` 时，通过 `DEVKIT_ACTIVE_JOB` 自动复用外层名额，杜绝自锁 |
-| **进程树级清理** | 托管子进程组，任务结束或中断时自动回收整棵派生进程树，防止孤儿进程残留 |
-| **测试并发限流** | 对 `jest`（`--runInBand`）、`vitest`（`--maxWorkers=1`）、`playwright`（`--workers=1`）及 `cmake`/`ctest`/`cargo` 自动注入单 worker 限流（保留用户显式覆盖） |
+| **三通道异构隔离** | **`remote`（远程派工/查证）** 与 **`normal`（本地定向编译/单测）**、**`full`（全量测试/E2E）** 彻底隔离：远程 API 调用几乎不占本地 CPU/RAM，使用独立高并发池（默认 `max(4, hw_cap × 2)`）与 `2s` 短缓冲，不再被本地构建或 85% 内存挡死 |
+| **前台零卡顿降优** | 本地 `verify` 编译/测试默认以 `BELOW_NORMAL` 后台优先级运行（`DEVKIT_PRIORITY` 可调）：机器空闲仍吃满多核全速编译，前台 IDE / 终端 / 浏览器随时零卡顿抢占 |
+| **防换页雪崩保护** | 除 CPU/内存百分比外，实时检查剩余可用物理内存 `avail_gb`（定向 ≥ `1.5/2.5 GB`、全量 ≥ `3.0 GB`），并为 Node 自动注入默认 `--max-old-space-size=3072`（全量 `4096`，保留用户显式配置），杜绝磁盘换页卡死 |
+| **弹性配核（Elastic Budget）** | 不再把单会话编译锁死单核：当前独占本地构建时自动分配 `2–4` 核全速编译；检测到多会话并发构建时自动收缩为 `1` 核，兼顾单任务速度与多会话吞吐 |
+| **自学习并发上限** | 并发 `N` 个本地构建导致过载时自动下调学习上限至 `N`；在上限处长期空闲（CPU < 50% 且内存 < 65%）时逐步回升至硬件上限 |
+| **嵌套验证复用 & 进程树回收** | 活动任务内部触发 `verify` 时通过 `DEVKIT_ACTIVE_JOB` 防死锁复用；子进程组托管确保任务结束或中断时自动回收整棵派生进程树 |
+| **测试并发安全限流** | 对 `jest`（`--runInBand`）、`vitest`（`--maxWorkers=1`）、`playwright`（`--workers=1`）注入单 worker 限流（保留用户显式覆盖），防止单测拉起数十个浏览器/JS 进程打爆内存 |
 
 ### 多执行者路由与退出码约定
 
@@ -272,12 +271,17 @@ claude plugin uninstall devkit@claude-devkit
 ## 环境变量配置
 
 <details>
-<summary><strong>展开查看全部 12 项可调环境变量</strong></summary>
+<summary><strong>展开查看全部 17 项可调环境变量</strong></summary>
 
 | 变量 | 默认值 | 说明 |
 | :--- | :--- | :--- |
-| `DEVKIT_MAX_SLOTS` | 动态计算 | 强制覆盖硬件并发名额上限（正整数） |
-| `DEVKIT_RAMP_SECONDS` | `15` | 新任务启动后的负载观察缓冲时长（秒） |
+| `DEVKIT_MAX_SLOTS` | 动态计算 | 强制覆盖本地定向构建/测试并发名额上限（正整数） |
+| `DEVKIT_REMOTE_SLOTS` | `max(4, hw_cap × 2)` | 远程模型派工通道（`implement` / `evidence`）并发上限 |
+| `DEVKIT_BUILD_JOBS` | 弹性（空闲 2–4 / 并发 1） | 强制覆盖单次本地编译并发线程数（注入 `CMAKE`/`CTEST`/`CARGO`/`RAYON`） |
+| `DEVKIT_PRIORITY` | `below_normal` | 本地构建/测试进程优先级：`below_normal`（不卡前台）/ `idle` / `normal` |
+| `DEVKIT_MIN_AVAIL_GB` | `1.5` / `2.5` / `3.0` | 本地构建启动所需的最低剩余可用物理内存（GB），防止磁盘换页卡死 |
+| `DEVKIT_NODE_MEM_MB` | `3072`（全量 `4096`） | 未配置 `NODE_OPTIONS` 时自动注入的 `--max-old-space-size` 上限（MB） |
+| `DEVKIT_RAMP_SECONDS` | `15`（远程 `2`） | 新任务启动后的负载观察缓冲时长（秒） |
 | `DEVKIT_WAIT_SECONDS` | `120` | 等待执行名额的最大超时时长（秒） |
 | `DEVKIT_TASK` | — | 传递给 `agent-worker` 的任务号（如 `T-01`） |
 | `DEVKIT_RESUME` | — | 传递给 `agent-worker --resume` 的原会话 ID（用于返工） |
@@ -312,9 +316,10 @@ claude-devkit/
 │       │   ├── doctor.md                          # /devkit:doctor 环境与配额诊断
 │       │   └── status.md                          # /devkit:status 名额池与验证记录
 │       ├── references/
-│       │   ├── project-adapter.md                 # 项目 CLAUDE.md「devkit 适配」规范
+│       │   ├── project-adapter.md                 # 项目 CLAUDE.md「devkit 适配」五层融合规范
 │       │   ├── handoff-protocol.md                # Claude ⇄ agent-worker 省额分工与双向交接协议
-│       │   └── taste-loop.md                      # 双向 Taste 自我学习与校准提升协议
+│       │   ├── taste-loop.md                      # 双向 Taste 自我学习与校准提升协议
+│       │   └── resource-optimization.md           # 本地三通道调度与编译测试提速指南
 │       ├── scripts/
 │       │   ├── capacity.py                        # 系统负载采样、自调名额池与进程树托管
 │       │   └── worker.sh                          # 统一调度入口（自动注入精简交回约束）

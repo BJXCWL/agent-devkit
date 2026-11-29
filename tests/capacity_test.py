@@ -45,7 +45,7 @@ class CapacityTest(unittest.TestCase):
         return subprocess.check_output(WORKER + ["status"], env=self.env, cwd=cwd,
                                        encoding="utf-8")
 
-    def wait_for(self, path, tries=200):
+    def wait_for(self, path, tries=400):
         for _ in range(tries):
             if path.exists():
                 return True
@@ -219,7 +219,8 @@ class CapacityTest(unittest.TestCase):
         self.assertEqual(lane("verify", ["bash", "-c", "pwsh -File .ai/verify.ps1 changed -Full"]), "full")
         self.assertEqual(lane("verify", ["pwsh", "-File", ".ai/verify.ps1", "changed", "-PlanOnly"]), "normal")
         self.assertEqual(lane("verify", ["mvn", "test"]), "normal")
-        self.assertEqual(lane("implement", ["codex", "-Full"]), "normal")
+        self.assertEqual(lane("implement", ["codex", "-Full"]), "remote")
+        self.assertEqual(lane("evidence", ["agy"]), "remote")
         for level in ("full", "normal"):
             with patch.object(capacity, "_plan_level", return_value=level):
                 self.assertEqual(lane("verify", ["pwsh", "-File", ".ai/verify.ps1", "changed"]), level)
@@ -286,6 +287,59 @@ class CapacityTest(unittest.TestCase):
     def test_real_host_measurement(self):
         data = capacity.sample()
         self.assertTrue(0 <= data["cpu"] <= 100 and 0 <= data["memory"] <= 100, data)
+        self.assertIn("avail_gb", data)
+        self.assertGreaterEqual(data["avail_gb"], 0)
+
+    def test_remote_lane_runs_even_when_local_build_slot_full_and_memory_high(self):
+        a, b = self.root / "A", self.root / "B"
+        busy_build = self.hold(a, self.env)
+        try:
+            self.assertTrue(self.wait_for(a / "started"))
+            b.mkdir()
+            high_mem_env = dict(self.env, DEVKIT_SAMPLE='{"source": "fixture", "cpu": 40, "memory": 88, "avail_gb": 1.2}')
+            self.seed(cpu=40, memory=88, avail_gb=1.2)
+            # Remote implement/evidence is IO-bound: must NOT be blocked by local build slot or 88% RAM.
+            res = subprocess.run([PY, str(scripts / "capacity.py"), "implement", *py("open('ran','w')")],
+                                 cwd=b, env=high_mem_env, capture_output=True, encoding="utf-8", timeout=30)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertTrue((b / "ran").exists())
+        finally:
+            (a / "finish").touch()
+            busy_build.wait(15)
+            busy_build.stderr.close()
+
+    def test_avail_gb_prevents_pagefile_thrashing(self):
+        low_avail = {"source": "fixture", "cpu": 20, "memory": 70, "avail_gb": 1.0}
+        self.assertTrue(capacity.pressure(low_avail, running=0, lane_kind="normal"))
+        self.assertTrue(capacity.pressure(low_avail, running=0, lane_kind="full"))
+        self.assertFalse(capacity.pressure(low_avail, running=0, lane_kind="remote"))
+        ok_avail = {"source": "fixture", "cpu": 20, "memory": 70, "avail_gb": 4.0}
+        self.assertFalse(capacity.pressure(ok_avail, running=0, lane_kind="normal"))
+        self.assertFalse(capacity.pressure(ok_avail, running=0, lane_kind="full"))
+
+    def test_elastic_jobs_and_priority(self):
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("DEVKIT_BUILD_JOBS", None)
+            os.environ.pop("DEVKIT_PRIORITY", None)
+            self.assertGreaterEqual(capacity.elastic_jobs(running_local=0), 2)
+            self.assertEqual(capacity.elastic_jobs(running_local=1), 1)
+            self.assertEqual(capacity.priority_flag("normal"), capacity.BELOW_NORMAL_PRIORITY_CLASS)
+            self.assertEqual(capacity.priority_flag("full"), capacity.BELOW_NORMAL_PRIORITY_CLASS)
+            self.assertEqual(capacity.priority_flag("remote"), 0)
+
+    def test_node_memory_cap_preserves_explicit_override(self):
+        env_default = dict(self.env)
+        env_default.pop("NODE_OPTIONS", None)
+        out = subprocess.check_output(
+            WORKER + ["verify", *py("import os; print(os.environ.get('NODE_OPTIONS', ''))")],
+            env=env_default, cwd=self.root, encoding="utf-8", timeout=30)
+        self.assertIn("--max-old-space-size=3072", out)
+        env_custom = dict(self.env, NODE_OPTIONS="--max-old-space-size=6144")
+        out2 = subprocess.check_output(
+            WORKER + ["verify", *py("import os; print(os.environ.get('NODE_OPTIONS', ''))")],
+            env=env_custom, cwd=self.root, encoding="utf-8", timeout=30)
+        self.assertIn("--max-old-space-size=6144", out2)
+        self.assertNotIn("3072", out2)
 
 
 if __name__ == "__main__":
