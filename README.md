@@ -11,11 +11,11 @@ Claude DevKit 将 **Claude Code × GPT（Codex）× Gemini** 的多模型协同�
 
 [![Claude Code Plugin](https://img.shields.io/badge/Claude%20Code-Plugin-6366f1?style=flat-square)](https://code.claude.com)
 [![Multi-Model](https://img.shields.io/badge/Multi--Model-Claude%20%C3%97%20GPT%20%C3%97%20Gemini-8b5cf6?style=flat-square)](#设计理念与多模型协作)
-[![SDLC Suite](https://img.shields.io/badge/SDLC-7%20Skills%20%2B%202%20Commands-0ea5e9?style=flat-square)](#全生命周期技能矩阵)
+[![SDLC Suite](https://img.shields.io/badge/SDLC-8%20Skills%20%2B%202%20Commands-0ea5e9?style=flat-square)](#全生命周期技能矩阵)
 [![Version](https://img.shields.io/badge/Version-0.6.0-10b981?style=flat-square)](plugins/devkit/.claude-plugin/plugin.json)
 [![License: MIT](https://img.shields.io/badge/License-MIT-f59e0b?style=flat-square)](LICENSE)
 
-[设计理念](#设计理念与多模型协作) · [为什么用它](#为什么需要-claude-devkit) · [SDLC 全流程](#软件开发生命周期sdlc全流程) · [技能矩阵](#全生命周期技能矩阵) · [快速安装](#快速安装) · [动态名额池](#底层执行引擎) · [离线测试](#离线测试)
+[设计理念](#设计理念与多模型协作) · [省额交接](#省额协作薄中枢--厚执行) · [Taste 双向进化](#双向-taste-进化学习你--提升你) · [SDLC 全流程](#软件开发生命周期sdlc全流程) · [技能矩阵](#全生命周期技能矩阵) · [快速安装](#快速安装) · [离线测试](#离线测试)
 
 </div>
 
@@ -40,6 +40,31 @@ Claude DevKit 将 **Claude Code × GPT（Codex）× Gemini** 的多模型协同�
 | **主力编码执行者** | **GPT（Codex）** *(经 `agent-worker`)* | 专注高质量代码实现与返工；本周额度临近上限时自动平滑切换至 Kimi / DeepSeek / Gemini，途中耗尽自动生成交接单续做 |
 | **多模态查证与视觉专家** | **Gemini** *(经 `agy` 只读计划模式)* | 解析设计稿、截图、录屏与长文档，开展只读跨模块取证与兼容性分析（未安装或冷却时自动降级到 `agent-worker --plan`） |
 | **独立第二视角审查** | **open-code-review（`ocr`）** | 跳出当前会话上下文偏见，提供客观独立的 diff 审查意见，与 Claude 形成双保险 |
+
+---
+
+## 省额协作：薄中枢 × 厚执行
+
+Claude Code 额度消耗过快的根因几乎都来自**上下文膨胀**（在主会话里直读几十个文件、反复改代码、灌入上千行测试/报错日志，后续每轮对话都在重复为庞大历史买单）。  
+Claude DevKit 内置了 [handoff-protocol.md](plugins/devkit/references/handoff-protocol.md) 双向交接协议，把 Claude 的每一份额度精准留在**最高杠杆的决策层**：
+
+| 环节 | 归属方 | 省额机制 |
+| :--- | :---: | :--- |
+| **需求澄清 · 架构设计 · ADR 权衡 · 最终裁决** | **Claude Code** | 仅处理高信噪比摘要、核心 hunk 与关键取舍，保持主会话极瘦 |
+| **大仓摸底（>3 个陌生文件）· 长日志 · 看图** | **`worker.sh evidence`** | 由 `agy` / `--plan` 在外部读完，仅回传精炼结论与精确 `文件:行号` |
+| **全部业务代码 · 前端样式 · 单测 / E2E 编写与调试** | **`worker.sh implement`** | 经 `agent-worker` 外包给 GPT / Kimi / DeepSeek / Gemini，零占用 Claude 编码上下文 |
+| **自测跑批 · 全量 Diff 初筛** | **Worker 自测 + `ocr`** | `worker.sh` 自动要求执行者交回前跑通自测并**压缩交回 ≤ 30 行**；`ocr` 先筛出高置信度风险点，Claude 只复核关键 diff |
+| **返工与额度中断** | **`DEVKIT_RESUME` / `handover.md`** | 返工只传增量差值（不重发背景）；额度耗尽自动生成 `handover.md` 换人续做；单任务验收后提示 `/clear` 释放上下文 |
+
+---
+
+## 双向 Taste 进化：学习你 × 提升你
+
+业界最佳实践给出的是**高工程下限**，而每个人的产品审美、代码品味与取舍直觉（**Taste**）是独一无二的。Claude DevKit 通过 [taste-loop.md](plugins/devkit/references/taste-loop.md)、[`/devkit:taste`](plugins/devkit/skills/taste/SKILL.md) 与 [project-adapter.md](plugins/devkit/references/project-adapter.md) 构建三层本地化进化机制：
+
+- **① 项目本地适配（`CLAUDE.md`「devkit 适配」节）**：各仓库只需几行声明自有命令、审核门与产物路径，套件自动贴合项目实际习惯，无需修改插件源码。
+- **② 自我学习你的 Taste（Learn）**：从你在方案拍板、UI 微调、审查采纳/驳回与显式纠偏中的长期信号提炼个人偏好，轻确认后沉淀到**本机私有档案**（`~/.local/state/claude-devkit/taste.md` 或项目级 `.claude/devkit-taste.md`，≤ 60 行、不污染代码仓、支持自动瘦身与撤销）。
+- **③ 主动校准与提升你的 Taste（Elevate & Calibrate）**：**拒绝做盲从应声虫**。当直觉偏好触碰安全/数据一致性/静默吞错/A11y/AI 模板味等工程红线或存在更优业界标杆时，自动触发 **Respect（对齐意图）→ Contrast（硬证据对比代价与更优解）→ Co-Decide（尊重拍板并记录 Taste 跃迁）**，在适配你习惯的同时持续抬升你的工程与审美上限。
 
 ---
 
@@ -70,7 +95,7 @@ Claude DevKit 将 **Claude Code × GPT（Codex）× Gemini** 的多模型协同�
 
 ## 全生命周期技能矩阵
 
-插件内置 **7 个全生命周期自动触发技能（Skills）** 与 **2 个运维诊断命令（Commands）**。在 Git 仓库中直接用自然语言提出对应诉求即可自动匹配，也可随时通过斜杠命令显式调用：
+插件内置 **8 个自动触发技能（7 阶段 SDLC + 1 个 Taste 进化）** 与 **2 个运维诊断命令（Commands）**。在 Git 仓库中直接用自然语言提出对应诉求即可自动匹配，也可随时通过斜杠命令显式调用：
 
 | 阶段 | 技能 / 命令 | 触发方式 | 核心最佳实践（融合业界标杆） | 关键产出物 | 底层调用与模型策略 |
 | :--- | :--- | :---: | :--- | :--- | :--- |
@@ -80,7 +105,8 @@ Claude DevKit 将 **Claude Code × GPT（Codex）× Gemini** 的多模型协同�
 | **04 · 开发实现** | [`/devkit:dev`](plugins/devkit/skills/dev/SKILL.md) | 自动 / 手动 | **Superpowers TDD + Verification Before Completion**：失败测试先行、单写者纪律、最终版本实证验收 | 工作区改动、实测证据、审核结论（`--verdict`） | `worker.sh implement` + `worker.sh verify` + `agent-worker --review` |
 | **05 · Bug 排查** | [`/devkit:debug`](plugins/devkit/skills/debug/SKILL.md) | 自动 / 手动 | **Systematic Debugging + Silent Failure Hunter**：最小复现先行、静默吞错排查、二次失败熔断与防复发总结 | 失败复现用例、根因结论、最小修复与回归测试 | `worker.sh verify` + `agy deep` + `DEVKIT_MODEL=deep` |
 | **06 · 全层测试** | [`/devkit:test`](plugins/devkit/skills/test/SKILL.md) | 自动 / 手动 | **三层验证金字塔 + Playwright / `webapp-testing`**：编译/类型/构建闸门 → 单 worker 限流单测 → 自动化浏览器 E2E（语义定位、禁 `waitForTimeout`、控制台/网络零报错监听、截图取证，含 [测试规范](plugins/devkit/skills/test/references/test-strategy.md)） | 三层实测命令与退出码报告、E2E 截图/Trace 证据、补写用例 | `worker.sh verify`（常规/全量双通道）+ `worker.sh implement` + `agy default` |
-| **07 · 独立审查** | [`/devkit:review`](plugins/devkit/skills/review/SKILL.md) | 自动 / 手动 | **PR-Review-Toolkit 五轴审查 + Confidence ≥ 80**：规格/静默失败/类型安全/测试/简洁度分轴核查，高信噪比过滤误报（含 [评分标尺](plugins/devkit/skills/review/references/review-rubric.md)） | `P0 / P1` 高置信度问题清单（含行号、置信度与复现条件） | `agent-worker --review`（默认 `ocr`）+ `worker.sh verify` |
+| **07 · 独立审查** | [`/devkit:review`](plugins/devkit/skills/review/SKILL.md) | 自动 / 手动 | **PR-Review-Toolkit 五轴审查 + Confidence ≥ 80**：先 `ocr` 初筛再 Claude 复核关键 hunk，高信噪比过滤误报（含 [评分标尺](plugins/devkit/skills/review/references/review-rubric.md)） | `P0 / P1` 高置信度问题清单（含行号、置信度与复现条件） | `agent-worker --review`（默认 `ocr`）+ `worker.sh verify` |
+| **演进 · Taste 教练** | [`/devkit:taste`](plugins/devkit/skills/taste/SKILL.md) | 自动 / 手动 | **双向 Taste 协同进化**：从真实拍板与纠偏中沉淀本地 Taste 档案，并用 Respect → Contrast → Co-Decide 对照业界标杆校准提升（含 [进化协议](plugins/devkit/references/taste-loop.md)） | 私有 `taste.md` 偏好档案、盲区校准报告与精简建议 | 读取本地状态档案 + `worker.sh status`（零重上下文消耗） |
 | **运维 · 环境诊断** | [`/devkit:doctor`](plugins/devkit/commands/doctor.md) | 手动 | 零模型调用的一键健康检查 | CLI 版本、执行者配额冷却态、`agy` 模型档位映射 | `worker.sh doctor` |
 | **运维 · 名额观测** | [`/devkit:status`](plugins/devkit/commands/status.md) | 手动 | 跨会话实时任务与最近验证可信复用检查 | 活动/排队任务、自调上限、负载读数、Git 验证指纹 | `worker.sh status` |
 
@@ -270,11 +296,15 @@ claude-devkit/
 │       ├── .claude-plugin/
 │       │   └── plugin.json           # devkit 插件元信息
 │       ├── commands/
-│       │   ├── doctor.md             # /devkit:doctor 环境与配额诊断
-│       │   └── status.md             # /devkit:status 名额池与验证记录
+│       │   ├── doctor.md                          # /devkit:doctor 环境与配额诊断
+│       │   └── status.md                          # /devkit:status 名额池与验证记录
+│       ├── references/
+│       │   ├── project-adapter.md                 # 项目 CLAUDE.md「devkit 适配」规范
+│       │   ├── handoff-protocol.md                # Claude ⇄ agent-worker 省额分工与双向交接协议
+│       │   └── taste-loop.md                      # 双向 Taste 自我学习与校准提升协议
 │       ├── scripts/
-│       │   ├── capacity.py           # 系统负载采样、自调名额池与进程树托管
-│       │   └── worker.sh             # 统一调度入口（doctor/status/verify/implement/evidence）
+│       │   ├── capacity.py                        # 系统负载采样、自调名额池与进程树托管
+│       │   └── worker.sh                          # 统一调度入口（自动注入精简交回约束）
 │       └── skills/
 │           ├── discover/SKILL.md                  # 01 · 需求调研与规格澄清
 │           ├── architect/SKILL.md                 # 02 · 架构设计与 ADR / DAG 拆解
@@ -286,9 +316,10 @@ claude-devkit/
 │           ├── test/
 │           │   ├── SKILL.md                       # 06 · 全层测试（编译构建 / 单元测试 / 浏览器 E2E）
 │           │   └── references/test-strategy.md    #    └ 三层验证策略与 Playwright 防 Flaky 规范
-│           └── review/
-│               ├── SKILL.md                       # 07 · 五轴独立审查与高信噪比过滤
-│               └── references/review-rubric.md    #    └ 置信度 ≥80 评分标尺与静默失败核查表
+│           ├── review/
+│           │   ├── SKILL.md                       # 07 · 五轴独立审查与高信噪比过滤
+│           │   └── references/review-rubric.md    #    └ 置信度 ≥80 评分标尺与静默失败核查表
+│           └── taste/SKILL.md                     # 演进 · 个人 Taste 学习、本地适配与校准提升
 ├── tests/
 │   ├── smoke.py                      # 全技能清单、路由、查证降级与输入安全离线测试
 │   ├── capacity_test.py              # 多进程并发排队、自调上限、双通道与进程树清理测试

@@ -3,11 +3,12 @@ name: review
 description: 多维度独立代码审查——开发交付前或用户要求审查当前工作区改动、某个提交或分支时，自动调用本技能：按规格符合度、正确性与静默失败、类型安全性能、测试质量、可维护性五轴审查真实 diff，采用置信度 ≥80 降噪门槛过滤误报，结合 agent-worker --review 获取独立意见；项目 CLAUDE.md 的「devkit 适配」节写明的审查命令与档位一并跑。不需要用户输入 /devkit:review。
 argument-hint: "[目标提交、分支或验收条件]"
 ---
-审查目标为 $ARGUMENTS（自动触发时为本次开发的改动）。先读项目 `CLAUDE.md` 的「devkit 适配」节（格式见 `${CLAUDE_PLUGIN_ROOT}/references/project-adapter.md`）：节里写的审查命令、档位和机检照跑，结论与本技能五轴合并输出；节里没写的按本技能默认做。默认审查当前工作区的暂存、未暂存变更和任务相关新增文件；若指定提交或分支，先解析目标并核对比较基线。
+审查目标为 $ARGUMENTS（自动触发时为本次开发的改动）。先读项目 `CLAUDE.md` 的「devkit 适配」节（格式见 `${CLAUDE_PLUGIN_ROOT}/references/project-adapter.md`）：节里写的审查命令、档位和机检照跑，结论与本技能五轴合并输出；节里没写的按本技能默认做。若本机存在 Taste 档案，按 `${CLAUDE_PLUGIN_ROOT}/references/taste-loop.md` 兼顾用户关注点与工程硬红线校准。默认审查当前工作区的暂存、未暂存变更和任务相关新增文件；若指定提交或分支，先解析目标并核对比较基线。
 
 本技能融合 **Multi-Axis Isolated Review（多轴分维审查）**、**Silent Failure Hunter（静默失败猎手）** 与 **Confidence Scoring ≥ 80 高信噪比过滤**，且**全程只读，保持工作区原有改动**。详细评分标尺与静默失败核查表见同目录 [review-rubric.md](references/review-rubric.md)。
 
-1. **核对上下文与基线**：读取项目约定、完整真实 diff 及受影响的上下游调用方，先复述本次改动目标与验收标准。
+1. **先机审后复核，控瘦上下文（Thin-Claude Review）**：
+   - 遵循 `${CLAUDE_PLUGIN_ROOT}/references/handoff-protocol.md`：先看 `git diff --stat` 与项目约定，复述目标与验收标准；**立即放后台跑 `agent-worker --review`**（默认 `ocr`）做全量 diff 初筛，Claude 仅聚焦核心逻辑 hunk、关键上下游调用方与 `ocr` 标出的高置信度位置，不整文件通读未改区域。
 2. **五轴正交核查（防止风格通过掩盖逻辑缺陷）**：
    - **规格符合度（Spec Compliance）**：是否完整覆盖目标需求与边界？是否夹带超出范围的无关改动？
    - **正确性与静默失败（Correctness & Silent Failures）**：竞态/并发、空值/异常路径、状态机转换、向后兼容，以及**被吞掉的异常、空 `catch`、虚假 fallback、忽略错误返回值**。

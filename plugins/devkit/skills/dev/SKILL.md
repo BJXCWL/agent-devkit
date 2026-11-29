@@ -7,9 +7,9 @@ argument-hint: "<需求、Spec/方案路径及可选素材路径>"
 
 $ARGUMENTS
 
-开工先读项目 `CLAUDE.md` 的「devkit 适配」节（格式见 `${CLAUDE_PLUGIN_ROOT}/references/project-adapter.md`）：节里写了的环节（规模分级、产物、审核门、验证、审查、合并验收、汇报）按项目写的执行，没写的按下面的默认做；项目的事实类技能（仓库、模块、环境）照常加载。
+开工先读项目 `CLAUDE.md` 的「devkit 适配」节（格式见 `${CLAUDE_PLUGIN_ROOT}/references/project-adapter.md`）：节里写了的环节（规模分级、产物、审核门、验证、审查、合并验收、汇报）按项目写的执行，没写的按下面的默认做；项目的事实类技能（仓库、模块、环境）照常加载。若本机存在 Taste 档案，按 `${CLAUDE_PLUGIN_ROOT}/references/taste-loop.md` 适配代码与协作习惯；验收收尾若出现稳定新偏好或校准跃迁，给出 1 行可选沉淀提示。
 
-**分工**：你是方案负责人和代码审核人——读需求和相关代码，定技术路径、改动范围、必须保留的行为和验收条件，拆单派工，审代码，决定能否交付；页面视觉与验收也由你做。实现、测试代码和返工补丁由执行者写；只有一两行、写任务单比改还费事的你直接改。首要指标是从收到目标到你审核通过的总耗时，预计耗时接近时选调用更少、上下文更短的安排。
+**分工与省额纪律**：严格遵循 `${CLAUDE_PLUGIN_ROOT}/references/handoff-protocol.md`（薄中枢 × 厚执行）。你是方案负责人和代码审核人——定技术路径、改动范围、验收条件，拆单派工，审关键 diff 并决定能否交付。**其余重上下文工作全部外包**：跨多文件摸底/看图/长日志走 `worker.sh evidence`；实现、测试代码、自测跑批与返工补丁全部走 `worker.sh implement` 派给 `agent-worker`（仅 1–2 行微调可直接改）；初审先跑 `agent-worker --review`（`ocr`）再由你复核关键 hunk。派工单写清 6 要素与自测门禁，要求执行者交回 ≤30 行精简摘要；单任务验收后提醒用户 `/clear` 或 `/compact` 释放上下文。
 
 1. **摸底与定验收契约（Explore & Plan）**：
    - 若上游已有 `discover` 规格、`architect` 方案或 `uiux` 设计约束，严格继承其契约；需求为空或关键边界不清时先按 `discover` 的判据决定问还是按假设继续。

@@ -12,6 +12,7 @@ $ARGUMENTS
 本技能严格执行 **Systematic Debugging（系统化调试）** 与 **Verification Before Completion（完成前实证）** 铁律：**没有稳定复现不猜因，没有实证根因不改码，没有最终实测不宣称已修复**。
 
 1. **收集证据与建立最小复现（Phase 1 · Reproduce First）**：
+   - 遵循 `${CLAUDE_PLUGIN_ROOT}/references/handoff-protocol.md` 省额原则：严禁把几百行报错日志或大批源文件直接贴进 Claude 主会话；长日志、调用链追踪与多文件线索定位先派 `worker.sh evidence`（只回传根因线索与 `文件:行号`），复现脚本编写与修复补丁全部经 `worker.sh implement` 派给 `agent-worker`，Claude 专注假设研判、熔断决策与最终审核。
    - 先把现象写成一句可证伪的话（「UAT 上某接口返回 500，dev 正常」，而不是「某模块有问题」）；项目适配节列了已知假线索目录的，先逐条排除，别重新踩。
    - 读取完整错误堆栈、日志、触发输入、环境差异以及 `git status` / 近期相关提交（`git log`）。
    - 优先编写或运行一条**能稳定失败的最小复现测试或命令**，经共享名额池运行并保留失败输出作为基线：

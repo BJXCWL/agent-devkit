@@ -7,11 +7,12 @@ argument-hint: "<设计目标、Spec 路径或待权衡的技术问题>"
 
 $ARGUMENTS
 
-开工先读项目 `CLAUDE.md` 的「devkit 适配」节（格式见 `${CLAUDE_PLUGIN_ROOT}/references/project-adapter.md`）：节里写了的环节（产物位置与模板、自检命令、审核门、汇报）按项目写的执行，没写的按本技能默认做；项目的事实类技能照常加载。
+开工先读项目 `CLAUDE.md` 的「devkit 适配」节（格式见 `${CLAUDE_PLUGIN_ROOT}/references/project-adapter.md`）：节里写了的环节（产物位置与模板、自检命令、审核门、汇报）按项目写的执行，没写的按本技能默认做；项目的事实类技能照常加载。若本机存在 Taste 档案，按 `${CLAUDE_PLUGIN_ROOT}/references/taste-loop.md` 对齐架构品味并在触碰工程红线时主动校准。
 
 本技能融合 **Plan Before Code**、**多方案 ADR 权衡**、**类型/不变量契约先行** 与 **DAG 原子任务拆解**，全程**只读，不修改业务代码**：
 
 1. **摸清系统边界与隐式耦合**：
+   - 遵循 `${CLAUDE_PLUGIN_ROOT}/references/handoff-protocol.md` 省额原则：Claude 专注架构权衡与契约定义；涉及跨多模块源码盘点（>3 个陌生文件）或调用链追踪时，先派 `DEVKIT_AGY_MODEL=quick`（定位）或 `deep`（复杂耦合）的 `worker.sh evidence` 只读回传摘要与精确 `文件:行号`，不把整批源码直接读进主会话。
    - 盘点受影响模块、现有分层与依赖方向、持久化模型、并发模型、构建与部署约束，明确不可破坏的公共契约。
 2. **深度只读查证与独立第二意见**：
    - 涉及跨模块兼容、历史隐式耦合或复杂调用链时，经共享名额池触发深度只读查证（退出码 `3` 表示查证期间工作区被改动、结果作废，必须重跑）：

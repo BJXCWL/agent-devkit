@@ -7,12 +7,12 @@ argument-hint: "<需求想法、业务背景或参考文档路径>"
 
 $ARGUMENTS
 
-开工先读项目 `CLAUDE.md` 的「devkit 适配」节（格式见 `${CLAUDE_PLUGIN_ROOT}/references/project-adapter.md`）：节里写了的环节（规模、产物、审核门、提问）按项目写的执行，没写的按本技能默认做；项目的事实类技能照常加载。
+开工先读项目 `CLAUDE.md` 的「devkit 适配」节（格式见 `${CLAUDE_PLUGIN_ROOT}/references/project-adapter.md`）：节里写了的环节（规模、产物、审核门、提问）按项目写的执行，没写的按本技能默认做；项目的事实类技能照常加载。若本机存在 Taste 档案，按 `${CLAUDE_PLUGIN_ROOT}/references/taste-loop.md` 适配个人偏好，并在触碰工程红线时用 Respect → Contrast → Co-Decide 校准。
 
 本技能融合 **Spec-Driven Development（规格驱动开发）**、**Constitution 对齐** 与 **分级澄清访谈**，全程**只读，不修改业务代码**，把重复的需求梳理自动化，让人只聚焦关键产品判断与 Taste 取舍：
 
 1. **先探查现状与项目宪章（Explore & Constitution Check）**：
-   - 阅读项目现有目录结构、核心领域模型、相关接口/页面、`CLAUDE.md` 中的技术栈与工程红线。
+   - 遵循 `${CLAUDE_PLUGIN_ROOT}/references/handoff-protocol.md` 省额协作原则：仅直读 `CLAUDE.md` 与核心入口（≤3 个文件）；涉及跨目录摸底或大量历史代码时，用 `DEVKIT_AGY_MODEL=quick bash "${CLAUDE_PLUGIN_ROOT}/scripts/worker.sh" evidence` 外包只读汇总（只取结论与 `文件:行号`），不把整仓源码灌入 Claude 上下文。
    - **绝不向用户询问代码中已能直接查明的事实**；若需求与项目既有约束存在冲突，优先标出冲突点。
 2. **结构化查证外部素材（Multi-Modal Evidence）**：
    - 若需求附带原型图、截图、竞品页面、长文档或历史工单，经共享名额池派发只读查证提取事实与缺口：

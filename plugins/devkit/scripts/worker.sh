@@ -144,12 +144,12 @@ if [[ "$action" == implement ]]; then
   if [[ -n ${DEVKIT_RESUME:-} ]]; then
     exec "$PY" "$runner" implement "${cw[@]}" "${task_args[@]}" --resume "$DEVKIT_RESUME" "$repo_w" "$brief"
   fi
-  instruction="测试优先用项目现有入口和单 worker 参数（如 jest --runInBand、vitest run --maxWorkers=1、playwright test --workers=1）；项目规定了验证脚本的用它。复用本工作树已在运行的开发服务。交回时写明代码版本。"
+  instruction="测试优先用项目现有入口和单 worker 参数（如 jest --runInBand、vitest run --maxWorkers=1、playwright test --workers=1）；项目规定了验证脚本的用它。复用本工作树已在运行的开发服务。交回前自行跑通验收测试；交回严格精简（≤30行）：起止代码版本、改动文件清单（每文件1行）、自测命令与退出码摘要、剩余风险，勿贴全量源码或长日志。"
   exec "$PY" "$runner" implement "${cw[@]}" "${task_args[@]}" "$repo_w" "$instruction
 $brief"
 fi
 
-prompt="你是只读调查员。根据任务打开指定材料。给出证据位置、复现步骤和不确定项。未能读取的素材须声明。保持只读。
+prompt="你是只读调查员。根据任务打开指定材料。只返回精炼结论、精确文件:行号、复现步骤与证据缺口（勿贴整段源码或长日志）。未能读取的素材须声明。保持只读。
 $brief"
 # agent-worker 记下 Gemini 额度用完且冷却未到期时，跳过 agy，直接交给 agent-worker --plan（它按额度选执行者）
 gemini_ok=1

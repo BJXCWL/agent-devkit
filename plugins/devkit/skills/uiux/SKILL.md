@@ -7,11 +7,12 @@ argument-hint: "<页面/组件需求、设计稿、参考链接或截图路径>"
 
 $ARGUMENTS
 
-开工先读项目 `CLAUDE.md` 的「devkit 适配」节（格式见 `${CLAUDE_PLUGIN_ROOT}/references/project-adapter.md`）：节里写了的环节按项目写的执行，没写的按本技能默认做。项目已有设计系统和前端规范技能（组件库、页面版式、原型对照）时，Token、组件和版式以它们为准，本技能只补流程和自检。
+开工先读项目 `CLAUDE.md` 的「devkit 适配」节（格式见 `${CLAUDE_PLUGIN_ROOT}/references/project-adapter.md`）：节里写了的环节按项目写的执行，没写的按本技能默认做。项目已有设计系统和前端规范技能（组件库、页面版式、原型对照）时，Token、组件和版式以它们为准，本技能只补流程和自检。若本机存在 Taste 档案，按 `${CLAUDE_PLUGIN_ROOT}/references/taste-loop.md` 吸收用户的视觉审美偏好，同时对落入 AI 模板味或破坏可用性的直觉做温柔校准。
 
 本技能融合 **Shape-Then-Build（先定形再编码）**、**角色化设计迭代（需求→信息架构→视觉 Token→可交互原型→局部精调）**、**AI 模板味（AI Slop）自检** 与 **Web Interface 工程红线**。需要核查完整视觉反模式、色彩排版与 A11y/表单/动效审计项时，先读取同目录下的 [web-ui-checklist.md](references/web-ui-checklist.md)。
 
 1. **扎根产品语境与盘点现有设计系统（Ground & Audit Tokens）**：
+   - 遵循 `${CLAUDE_PLUGIN_ROOT}/references/handoff-protocol.md` 省额原则：Claude 专注视觉方案、Token 约束与验收把关；现有组件库/样式系统跨多文件盘点走 `DEVKIT_AGY_MODEL=quick worker.sh evidence`，页面/样式编码与迭代全部经 `worker.sh implement`（`DEVKIT_MODEL=visual`）外包，不在 Claude 主会话中大段手写前端代码。
    - 先识别产品领域、目标用户与页面首要任务；全面盘点项目已有主题配置、CSS 变量 / Design Tokens、字体、间距网格、组件库与断点规范。
    - 已有成熟设计系统时**严格复用现有 Token 与组件**，杜绝风格割裂；全新页面须针对主题做刻意、克制、有辨识度的视觉决策，绝不套用通用 AI 默认模板。
 2. **多模态查证设计稿与原型截图（Evidence First）**：
