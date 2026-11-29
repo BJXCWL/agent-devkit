@@ -42,8 +42,15 @@ out=""; while [ $# -gt 0 ]; do [ "$1" = -o ] && out="$2"; shift; done
 printf 'Review complete: 1 finding(s)\\nsession id: ocr-sess-1234\\n' > "$out"
 """
 FAKE_AGY = """#!/usr/bin/env bash
-if [ "$1" = models ]; then printf 'gemini-4-hydrogen-high\\tx\\ngemini-3.8-flash-medium\\tx\\n'; exit 0; fi
+if [ "$1" = models ]; then printf 'gemini-4-neon-high\\tx\\ngemini-4-hydrogen-medium\\tx\\n'; exit 0; fi
 printf '%s' "$2" > "$FAKE_PROMPT"
+[ -z "$FAKE_AGY_SLEEP" ] || sleep "$FAKE_AGY_SLEEP"
+if [ -n "$FAKE_AGY_QUOTA" ]; then
+  echo 'half done' > half.txt
+  echo '{"response":"已改完 half.txt 的前半部分，正准备写测试","conversation_id":"agy-sess-2","status":"FAILED"}'
+  echo 'error: RESOURCE_EXHAUSTED: Individual quota reached. Resets in 2h' >&2
+  exit 1
+fi
 echo '{"response":"agy 交回","conversation_id":"agy-sess","status":"SUCCESS"}'
 """
 FAKE_VAULT = """import os, subprocess, sys
@@ -73,7 +80,7 @@ with tempfile.TemporaryDirectory() as tmp:
                 CW_DEEPSEEK_READY="1", FAKE_ARGS=args_file.as_posix(), FAKE_BASH=BASH,
                 FAKE_PROMPT=(t / "prompt.txt").as_posix())
     prompt_file = t / "prompt.txt"
-    for k in ("CW_FORCE_EXECUTOR", "CW_RETRY"):
+    for k in ("CW_FORCE_EXECUTOR", "CW_RETRY", "CW_EXCLUDE_EXECUTORS", "CW_FORCE_REASON"):
         base.pop(k, None)
 
     def route(*a, used=None, **env):
@@ -91,10 +98,11 @@ with tempfile.TemporaryDirectory() as tmp:
         e = {**base, "CW_TEST_CODEX_USED": str(used), **env}
         return subprocess.run([BASH, str(WORKER), *a], capture_output=True, text=True, encoding="utf-8", env=e)
 
-    # ---- 选执行者 ----
+    (root / "_agy-models.txt").write_text("gemini-4-neon-high\ngemini-4-neon-xhigh\ngemini-4-hydrogen-medium\n", encoding="utf-8")
+    # ---- 选执行者（优先 Codex + Gemini）----
     assert pick("new", 50)[1][0] == "codex"
-    assert pick("new", 95)[1][:2] == ["kimi", "-"]
-    assert pick("plan", 80)[1][0] == "kimi"
+    assert pick("new", 95)[1][:2] == ["gemini", "gemini-4-neon-high"]
+    assert pick("plan", 80)[1][:2] == ["gemini", "gemini-4-neon-high"]
     assert pick("review", 30)[1][0] == "ocr", "审查默认交给 OCR"
     assert pick("review", 30, CW_OCR="")[1][0] == "codex" if not shutil.which("ocr") else True
     for tier in ("", "quick", "default", "deep", "visual"):   # DeepSeek 只用 V4.1 Flash
@@ -103,15 +111,17 @@ with tempfile.TemporaryDirectory() as tmp:
     rc, out = pick("plan", 50, executor="ocr")
     assert rc == 2 and "只做审查" in out[0]
 
-    # ---- 冷却与换人 ----
+    # ---- 冷却与换人（Codex → Gemini → Kimi → DeepSeek）----
+    route("mark", str(root), "gemini", "Individual quota reached. Resets in 100h30m")
+    q = json.loads((root / "_quota.json").read_text(encoding="utf-8"))
+    assert q["gemini"]["until"] > time.time() + 100 * 3600, "按报错里的倒计时冷却"
+    assert pick("new", 95)[1][0] == "kimi"
+    assert pick("plan", 80)[1][0] == "kimi"
     route("mark", str(root), "kimi", "Your current subscription does not have access to Kimi Code. Upgrade your plan")
     q = json.loads((root / "_quota.json").read_text(encoding="utf-8"))
     assert q["kimi"]["until"] > time.time() + 80000, "没订阅要冷却一天"
     assert pick("new", 95)[1][0] == "deepseek"
     assert route("next", "new", str(root), used=95)[1] == "deepseek"
-    route("mark", str(root), "gemini", "Individual quota reached. Resets in 100h30m")
-    q = json.loads((root / "_quota.json").read_text(encoding="utf-8"))
-    assert q["gemini"]["until"] > time.time() + 100 * 3600, "按报错里的倒计时冷却"
     route("mark", str(root), "deepseek", "x")
     assert pick("new", 95)[1][0] == "codex", "都在冷却时仍派 Codex"
     (root / "_quota.json").unlink()
@@ -151,36 +161,36 @@ with tempfile.TemporaryDirectory() as tmp:
     assert {m["executor"] for m in metas} == {"kimi", "ocr", "deepseek"}
     assert all(m["status"] == "done" for m in metas)
 
-    # ---- 交接 1：Kimi 写到一半报没订阅 → 交接单交给 DeepSeek 在原改动上接着做 ----
-    r = worker("--task", "T-09", str(repo), "实现 half.txt 并补测试", used=95, FAKE_KIMI_QUOTA="1")
+    # ---- 交接 1：Gemini 写到一半报额度用完 → 交接单交给 Kimi 在原改动上接着做 ----
+    r = worker("--task", "T-09", str(repo), "实现 half.txt 并补测试", used=95, FAKE_AGY_QUOTA="1")
     p = prompt_file.read_text(encoding="utf-8")
-    assert r.returncode == 0 and "执行者 deepseek" in r.stdout and "交接自" in r.stdout, r.stdout + r.stderr
+    assert r.returncode == 0 and "执行者 kimi" in r.stdout and "交接自" in r.stdout, r.stdout + r.stderr
     assert "# 交接：接手中断的任务 T-09" in p and "实现 half.txt 并补测试" in p, p
     assert "half.txt" in p.split("## 工作区现状")[1], "交接单要列出前任留下的改动"
     assert "正准备写测试" in p, "交接单要带前任最后的进展"
     assert "不要从头重做" in p and "你补做的" in p
     handed = [m for m in (json.loads(x.read_text(encoding="utf-8")) for x in root.glob("*/meta.json")) if m.get("task") == "T-09"]
-    assert {(m["executor"], m["status"]) for m in handed} == {("kimi", "failed"), ("deepseek", "done")}
+    assert {(m["executor"], m["status"]) for m in handed} == {("gemini", "failed"), ("kimi", "done")}
     assert any(m.get("handover_from") for m in handed)
 
-    # ---- 交接 2：返工时原执行者 DeepSeek 在冷却 → 带上没做的返工意见交给 Gemini ----
-    route("mark", str(root), "deepseek", "Insufficient Balance")
-    r = worker("--task", "T-09", "--resume", "ds-sess", str(repo), "把 half.txt 改成 full", used=95)
+    # ---- 交接 2：返工时原执行者 Kimi 在冷却 → 带上没做的返工意见交给 DeepSeek ----
+    route("mark", str(root), "kimi", "Upgrade your plan")
+    r = worker("--task", "T-09", "--resume", "kimi-sess", str(repo), "把 half.txt 改成 full", used=95)
     p = prompt_file.read_text(encoding="utf-8")
-    assert r.returncode == 0 and "执行者 gemini" in r.stdout and "交接自" in r.stdout, r.stdout + r.stderr
+    assert r.returncode == 0 and "执行者 deepseek" in r.stdout and "交接自" in r.stdout, r.stdout + r.stderr
     assert "中断时正要执行的返工意见" in p and "把 half.txt 改成 full" in p, p
     assert "## 原任务\n实现 half.txt 并补测试" in p, "嵌套交接要取回最初的原任务"
 
     # ---- 交接 3：都在冷却 → 只写交接单，退出 75，给出恢复命令 ----
-    route("mark", str(root), "gemini", "Resets in 10h")
+    route("mark", str(root), "deepseek", "Insufficient Balance")
     route("mark", str(root), "codex", "usage limit")   # 否则 Codex 还剩额度时会把它当最后的接手人
-    r = worker("--task", "T-09", "--resume", "agy-sess", str(repo), "再补一个用例", used=95)
+    r = worker("--task", "T-09", "--resume", "ds-sess", str(repo), "再补一个用例", used=95)
     assert r.returncode == 75 and "--handover" in r.stderr, r.stdout + r.stderr
     sheet = r.stderr.split("交接单：")[1].split()[0]
     assert "再补一个用例" in Path(sheet).read_text(encoding="utf-8")
     (root / "_quota.json").unlink()
     r = worker("--task", "T-09", "--handover", sheet, str(repo), used=95)
-    assert r.returncode == 0 and "执行者 kimi" in r.stdout and "再补一个用例" in args_file.read_text(encoding="utf-8"), r.stdout + r.stderr
+    assert r.returncode == 0 and "执行者 gemini" in r.stdout and "再补一个用例" in prompt_file.read_text(encoding="utf-8"), r.stdout + r.stderr
 
     # ---- 清单：「厂商/模型」写法、认不出的模型、找不到记录的续做 ----
     assert pick("new", 50, "deepseek/deepseek-flash")[1][0] == "deepseek"
@@ -223,11 +233,21 @@ with tempfile.TemporaryDirectory() as tmp:
     r = worker("--review", str(repo), used=30)
     assert r.returncode == 0, "没改文件的审查照常通过"
 
-    # ---- 超时：连同子进程结束，退出码 124，写代码留交接单 ----
+    # ---- 超时：写代码留交接单；只读方案 auto 超时不标冷却、自动换下一个执行者重派 ----
     t0 = time.time()
     r = worker("--executor", "kimi", "--task", "T-10", str(repo), "慢任务", CW_TIMEOUT="1", FAKE_SLEEP="60")
     assert r.returncode == 124 and "没做完" in r.stderr and "handover.md" in r.stderr, r.stdout + r.stderr
     assert time.time() - t0 < 45, "超时后要及时结束"
+
+    route("mark", str(root), "kimi", "Upgrade your plan")
+    r = worker("--plan", "--task", "T-11", str(repo), "架构方案", used=80, CW_TIMEOUT="8", FAKE_AGY_SLEEP="60")
+    assert r.returncode == 0 and "执行者 deepseek" in r.stdout and "kimi 交回" in r.stdout, r.stdout + r.stderr
+    q = json.loads((root / "_quota.json").read_text(encoding="utf-8"))
+    assert "gemini" not in q, "超时不应误标 Gemini 永久冷却"
+    plan_runs = [m for m in (json.loads(x.read_text(encoding="utf-8")) for x in root.glob("*/meta.json")) if m.get("task") == "T-11"]
+    assert {(m["executor"], m["status"]) for m in plan_runs} == {("gemini", "failed"), ("deepseek", "done")}, plan_runs
+    assert any("超时" in m.get("route_note", "") for m in plan_runs if m["executor"] == "deepseek"), plan_runs
+    (root / "_quota.json").unlink()
 
     # ---- 长任务改走文件 ----
     long_task = "长任务" + "字" * 21000
