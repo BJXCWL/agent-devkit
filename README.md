@@ -12,8 +12,7 @@ Claude DevKit 将 **Claude Code × GPT（Codex）× Gemini** 的多模型协同�
 [![Claude Code Plugin](https://img.shields.io/badge/Claude%20Code-Plugin-6366f1?style=flat-square)](https://code.claude.com)
 [![Multi-Model](https://img.shields.io/badge/Multi--Model-Claude%20%C3%97%20GPT%20%C3%97%20Gemini-8b5cf6?style=flat-square)](#设计理念与多模型协作)
 [![SDLC Suite](https://img.shields.io/badge/SDLC-6%20Skills%20%2B%202%20Commands-0ea5e9?style=flat-square)](#全生命周期技能矩阵)
-[![Platform](https://img.shields.io/badge/Platform-Windows%20(Git%20Bash)-0078d4?style=flat-square)](#环境要求)
-[![Version](https://img.shields.io/badge/Version-0.4.0--win.1-10b981?style=flat-square)](plugins/devkit/.claude-plugin/plugin.json)
+[![Version](https://img.shields.io/badge/Version-0.4.0-10b981?style=flat-square)](plugins/devkit/.claude-plugin/plugin.json)
 [![License: MIT](https://img.shields.io/badge/License-MIT-f59e0b?style=flat-square)](LICENSE)
 
 [设计理念](#设计理念与多模型协作) · [为什么用它](#为什么需要-claude-devkit) · [SDLC 全流程](#软件开发生命周期sdlc全流程) · [技能矩阵](#全生命周期技能矩阵) · [快速安装](#快速安装) · [动态名额池](#底层执行引擎) · [离线测试](#离线测试)
@@ -53,7 +52,7 @@ Claude DevKit 将 **Claude Code × GPT（Codex）× Gemini** 的多模型协同�
 | **需求漂移 & 盲目开工** | 一句话直接写代码，改完才发现漏了边界态、破坏兼容 | **先调研再设计再编码**：`discover` 澄清验收契约、`architect` 产出 ADR 与接口契约、确认后再进入 `dev` |
 | **前端产出千篇一律** | 脱离项目设计系统、遗漏空态/加载态/响应式与键盘可访问性 | **设计系统优先 + 视觉闭环**：`uiux` 盘点现有 Token，用多模态 `agy` 查证设计稿，切 `visual` 档位组件隔离交付 |
 | **修 Bug 靠猜、越修越乱** | 看一眼报错就打补丁，反复试错污染上下文还引入回归 | **系统化调试铁律**：`debug` 强制先写失败复现测试、验证根因再最小修复，连续两次未定位即触发假设熔断 |
-| **多会话并发打满本机** | 多个 Claude 会话同时跑编译/单测/Agent，CPU 内存飙满或额度中断丢进度 | **Win32 动态名额池 + 多模型交接**：`capacity.py` 原生采样负载动态放行、Job Object 清理进程树；`agent-worker` 按额度自动切换并生成 `handover.md` |
+| **多会话并发打满本机** | 多个 Claude 会话同时跑编译/单测/Agent，CPU 内存飙满或额度中断丢进度 | **动态执行名额池 + 多模型交接**：`capacity.py` 实时采样系统负载动态放行并回收子进程树；`agent-worker` 按额度自动切换并生成 `handover.md` |
 
 > **尊重项目自有规范**：所有技能启动前均先检查目标仓库的 `CLAUDE.md`。若项目已定义自有开发、审查流程或验证脚本（如 `.ai/verify.ps1`），插件自动退让并优先遵守项目规则。
 
@@ -85,7 +84,7 @@ flowchart TB
 
     subgraph Runtime["Phase 3 · 底层统一执行引擎（worker.sh + capacity.py）"]
         direction LR
-        R1["Win32 动态名额池\nCPU/内存采样 · 常规/全量双通道 · Job Object"]
+        R1["动态执行名额池\nCPU/内存采样 · 常规/全量双通道 · 进程树回收"]
         R2["多模型按额度路由\nagent-worker: Codex / Kimi / DeepSeek / Gemini"]
         R3["只读查证 & 独立审查\nagy (多模态 plan) · open-code-review (ocr)"]
     end
@@ -214,7 +213,7 @@ claude plugin uninstall devkit@claude-devkit
 
 ### 动态执行名额池（`capacity.py`）
 
-所有 Claude Code 会话共享 `%USERPROFILE%\.local\state\claude-devkit`（或 `$XDG_STATE_HOME/claude-devkit`）下的锁与状态文件，直接通过 Python `ctypes` 调用 Win32 API（不拉起 PowerShell，消除子进程开销）：
+所有 Claude Code 会话共享 `~/.local/state/claude-devkit`（或 `$XDG_STATE_HOME/claude-devkit`）下的锁与状态文件，直接读取系统级实时负载（不拉起额外 Shell 探测进程，降低采样开销）：
 
 | 机制 | 设计细节 |
 | :--- | :--- |
@@ -224,7 +223,7 @@ claude plugin uninstall devkit@claude-devkit
 | **启动观察缓冲** | 新任务启动后等待 `15s`（`DEVKIT_RAMP_SECONDS`），待其真实负载反映到系统计数器后再放行下一个任务 |
 | **常规 / 全量双通道** | 含 `-Full` / `--full` 或全量验证目标的任务走独立全量通道（并发 `1`），既不阻塞常规短任务，也不拉低常规通道学习上限 |
 | **嵌套验证复用** | 活动任务内部触发 `verify` 时，通过 `DEVKIT_ACTIVE_JOB` 自动复用外层名额，杜绝自锁 |
-| **进程树级清理** | 使用 Windows Job Object（`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`）托管子进程，结束或中断时自动回收整棵派生进程树 |
+| **进程树级清理** | 托管子进程组，任务结束或中断时自动回收整棵派生进程树，防止孤儿进程残留 |
 | **测试并发限流** | 对 `jest`（`--runInBand`）、`vitest`（`--maxWorkers=1`）、`playwright`（`--workers=1`）及 `cmake`/`ctest`/`cargo` 自动注入单 worker 限流（保留用户显式覆盖） |
 
 ### 多执行者路由与退出码约定
@@ -243,8 +242,8 @@ claude plugin uninstall devkit@claude-devkit
 
 | 依赖 | 级别 | 说明 |
 | :--- | :---: | :--- |
-| **Windows + Git Bash** | 必需 | 原生运行，无需 WSL；若 `PATH` 优先命中 WSL bash，设置 `DEVKIT_BASH` 指向 Git Bash |
-| **Python 3.10+** | 必需 | 驱动 `capacity.py` 负载采样、文件锁排队与 Job Object 托管 |
+| **Bash** | 必需 | 运行插件入口脚本 `worker.sh`；若环境中存在多个 bash，可通过 `DEVKIT_BASH` 显式指定 |
+| **Python 3.10+** | 必需 | 驱动 `capacity.py` 负载采样、文件锁排队与进程树托管 |
 | **Git** | 必需 | 工作区状态探测、Worktree 隔离与验证前后提交版本指纹 |
 | **Claude Code** | 必需 | 插件宿主环境 |
 | **`agent-worker`** | 推荐 | 负责多模型路由、续做、交接与 `--plan` / `--review`（位于 `PATH` 中） |
@@ -269,7 +268,7 @@ claude plugin uninstall devkit@claude-devkit
 | `DEVKIT_MODEL` | `default` | 实现模型档位（`quick` / `default` / `deep` / `visual`）或具体模型 ID |
 | `DEVKIT_AGY_MODEL` | `default` | `agy` 查证档位（`quick` / `default` / `deep`）或具体模型 ID |
 | `DEVKIT_SESSION` | `$CLAUDE_CODE_SESSION_ID` | 会话显示名，展示于 `/devkit:status` |
-| `DEVKIT_BASH` | 自动探测 | 显式指定 Git Bash 可执行路径（如 `C:\Program Files\Git\bin\bash.exe`） |
+| `DEVKIT_BASH` | 自动探测 | 显式指定 Bash 可执行路径 |
 | `AGENT_WORKER_ROOT` | `$XDG_STATE_HOME/agent-worker` | `agent-worker` 运行记录与冷却状态（`_quota.json`）目录 |
 | `XDG_STATE_HOME` | `~/.local/state` | 插件状态文件根路径（锁文件、负载缓存与验证证明位于 `claude-devkit/` 子目录） |
 
@@ -291,7 +290,7 @@ claude-devkit/
 │       │   ├── doctor.md             # /devkit:doctor 环境与配额诊断
 │       │   └── status.md             # /devkit:status 名额池与验证记录
 │       ├── scripts/
-│       │   ├── capacity.py           # Win32 负载采样、自调名额池与进程树托管
+│       │   ├── capacity.py           # 系统负载采样、自调名额池与进程树托管
 │       │   └── worker.sh             # 统一调度入口（doctor/status/verify/implement/evidence）
 │       └── skills/
 │           ├── discover/SKILL.md     # 01 · 需求调研与规格澄清
@@ -315,8 +314,8 @@ claude-devkit/
 所有测试均使用临时 Git 仓库、Mock 桩脚本与固定负载读数，**不发起任何真实模型调用**：
 
 ```bash
-# 若 PATH 优先命中 WSL bash，先指定 Git Bash：
-# export DEVKIT_BASH="C:/Program Files/Git/bin/bash.exe"
+# 如需指定特定 Bash 路径，可先设置 DEVKIT_BASH：
+# export DEVKIT_BASH="/path/to/bash"
 
 python -X utf8 tests/smoke.py
 python -X utf8 tests/capacity_test.py

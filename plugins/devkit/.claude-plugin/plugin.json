@@ -1,7 +1,7 @@
 {
   "name": "devkit",
-  "version": "0.4.0-win.1",
-  "description": "Claude Code 全生命周期（SDLC）研发套件（Windows 原生版）：覆盖需求调研、架构设计、前端 UI/UX、开发实现、系统化 Debug 与多维度独立审查，底层统一接入跨会话动态名额池与多模型按额度路由。",
+  "version": "0.4.0",
+  "description": "以 Claude Code 为中枢，编排 GPT / Gemini 多模型协作的 SDLC 全生命周期研发套件：覆盖需求调研、架构设计、前端 UI/UX、开发实现、系统化 Debug 与多维度独立审查，底层统一接入跨会话动态名额池与多模型按额度路由。",
   "author": {
     "name": "BJXCWL"
   },
@@ -13,7 +13,6 @@
     "claude-plugin",
     "sdlc",
     "spec-driven-development",
-    "windows",
     "workflow",
     "multi-agent",
     "uiux",
