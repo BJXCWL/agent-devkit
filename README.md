@@ -2,19 +2,45 @@
 
 # Claude DevKit
 
-**面向 Windows 原生环境的 Claude Code 全生命周期（SDLC）多会话工程套件**
+**以 Claude Code 为中枢，编排 GPT / Gemini 多模型协作的 SDLC 全生命周期工程套件**
 
-从「模糊想法」到「验证交付」—— 将 **需求调研 · 架构设计 · 前端 UI/UX · 开发实现 · 系统化 Debug · 独立审查** 编排为可自动触发的标准化技能闭环，底层由 **Win32 动态名额池** 与 **多模型按额度路由** 统一护航。
+> **工程流程拉平下限，让你专注打磨独一无二的 Taste。**
+
+每个人对产品与代码的 **Taste（品味与判断力）** 都是独一无二的，同样的 AI 编程工具在不同人手里往往效果悬殊。  
+Claude DevKit 将 **Claude Code × GPT（Codex）× Gemini** 的多模型协同与 **6 阶段软件开发生命周期（SDLC）技能** 固化为标准工程流水线——帮你消除「会不会用 AI」的工程差距，把精力从繁琐的执行、调试与防回归中彻底释放出来，只聚焦于**审视与微调 Agent 给出的方案**。
 
 [![Claude Code Plugin](https://img.shields.io/badge/Claude%20Code-Plugin-6366f1?style=flat-square)](https://code.claude.com)
+[![Multi-Model](https://img.shields.io/badge/Multi--Model-Claude%20%C3%97%20GPT%20%C3%97%20Gemini-8b5cf6?style=flat-square)](#设计理念与多模型协作)
 [![SDLC Suite](https://img.shields.io/badge/SDLC-6%20Skills%20%2B%202%20Commands-0ea5e9?style=flat-square)](#全生命周期技能矩阵)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20(Git%20Bash)-0078d4?style=flat-square)](#环境要求)
 [![Version](https://img.shields.io/badge/Version-0.4.0--win.1-10b981?style=flat-square)](plugins/devkit/.claude-plugin/plugin.json)
 [![License: MIT](https://img.shields.io/badge/License-MIT-f59e0b?style=flat-square)](LICENSE)
 
-[为什么用它](#为什么需要-claude-devkit) · [SDLC 全流程设计](#软件开发生命周期sdlc全流程) · [技能矩阵](#全生命周期技能矩阵) · [快速安装](#快速安装) · [动态名额池](#底层执行引擎) · [配置项](#环境变量配置) · [离线测试](#离线测试)
+[设计理念](#设计理念与多模型协作) · [为什么用它](#为什么需要-claude-devkit) · [SDLC 全流程](#软件开发生命周期sdlc全流程) · [技能矩阵](#全生命周期技能矩阵) · [快速安装](#快速安装) · [动态名额池](#底层执行引擎) · [离线测试](#离线测试)
 
 </div>
+
+---
+
+## 设计理念与多模型协作
+
+### 1. 用工程标准消去差距，让人专注自己的 Taste
+
+同样是打开 Claude Code 写项目，为什么有人能稳定交付生产级系统，有人却陷入反复返工？差距往往不在模型能力，而在**是否具备完整的工程方法论**：需求有没有先定验收标准、架构有没有先做取舍、UI 有没有核对全状态、修 Bug 有没有先立复现测试、交付前有没有独立审查。
+
+- **DevKit 守住工程下限**：通过 6 个自动触发的 SDLC 技能（需求调研、架构设计、前端 UI/UX、开发实现、系统化 Debug、独立审查），把资深团队的研发纪律直接内置到每一次对话中，**抹平不同使用者的操作经验差距**。
+- **人来决定产品上限**：每个人的审美、产品直觉与技术 Taste 都是独一无二的。DevKit 接管繁杂的查证、编码派工、多会话限流与测试验证，让你从「盯执行」中抽身，把宝贵精力全部投入到**评估、修正并拍板 Agent 给出的方案**上。
+
+### 2. Claude Code × GPT × Gemini 异构协作
+
+不让单一模型硬扛整条研发链路，而是让最擅长的模型各司其职，并由统一的共享名额池调度：
+
+| 协作角色 | 负责模型 / 工具 | 擅长分工 |
+| :--- | :--- | :--- |
+| **技术总控 & 验收官** | **Claude Code** | 理解上下文、澄清需求、制定架构与验收标准、统筹派工、读真实 diff 做最终验收 |
+| **主力编码执行者** | **GPT（Codex）** *(经 `agent-worker`)* | 专注高质量代码实现与返工；本周额度临近上限时自动平滑切换至 Kimi / DeepSeek / Gemini，途中耗尽自动生成交接单续做 |
+| **多模态查证与视觉专家** | **Gemini** *(经 `agy` 只读计划模式)* | 解析设计稿、截图、录屏与长文档，开展只读跨模块取证与兼容性分析（未安装或冷却时自动降级到 `agent-worker --plan`） |
+| **独立第二视角审查** | **open-code-review（`ocr`）** | 跳出当前会话上下文偏见，提供客观独立的 diff 审查意见，与 Claude 形成双保险 |
 
 ---
 
