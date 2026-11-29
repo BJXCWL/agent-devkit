@@ -12,7 +12,7 @@
 | 架构设计、接口契约、ADR 取舍、DAG 拆单 | **Claude** | 高杠杆推理，一次定清可大幅减少返工轮次 |
 | 最终审核裁决（关键 diff + 测试摘要 + `--verdict`） | **Claude** | 只读高信噪比摘要与核心 hunk，不吞全量日志 |
 | 跨多文件摸底（>3 个陌生文件）、长日志（>100 行）、设计稿/截图拆解 | **`worker.sh evidence`** | `agy` / `--plan` 替 Claude 读大仓与长文，只回传结论与 `文件:行号` |
-| 代码实现、前端页面与样式调整、Bug 复现与修复、单测/E2E 编写 | **`worker.sh implement`** | `agent-worker` 路由 GPT / Kimi / DeepSeek / Gemini，零占用 Claude 编码上下文 |
+| 代码实现、前端页面与样式调整、Bug 复现与修复、单测/E2E 编写 | **`worker.sh implement`** | `agent-worker` 按 `Codex → Gemini → Kimi → DeepSeek` 路由，零占用 Claude 编码上下文 |
 | 编译构建、单测回归、Playwright 浏览器 E2E 跑批与日志筛选 | **Worker 自测 / `worker.sh verify`** | 优先由执行者在派工内跑完并只回报摘要；Claude 侧执行须截断输出（如 `tail -n 60`） |
 | 全量 diff 逐行初筛与静默失败扫描 | **`agent-worker --review`** | 默认 `ocr` 先扫出高置信度问题，Claude 只复核关键 diff 与疑似 P0/P1 点 |
 
@@ -66,9 +66,9 @@
 ## 4. 返工、额度中断与会话瘦身
 
 - **增量返工（`DEVKIT_RESUME`）**：沿用原 `DEVKIT_TASK` 与 `DEVKIT_RESUME=<会话ID>`，**禁止重复粘贴背景**，只写 3 要素：`文件:行号` + 触发条件 + 实际 vs 期望行为。
-- **中途额度耗尽自动交接**：执行者途中耗尽额度时，`agent-worker` 自动汇总原任务、历次返工、最后进展与未提交改动写入 `handover.md` 并切给下一个可用执行者续做；交回中出现「交接自」时，Claude 更新为新会话 ID 即可，无需重写派工单。
-- **全员冷却（退出码 `75`）或单次超时（退出码 `124`）**：立即停止重试（避免 Claude 空转烧额度），直接向用户汇报阻塞原因、`handover.md` 路径与恢复命令：
+- **中途额度耗尽与只读超时自动兜底**：写代码途中耗尽额度时，`agent-worker` 自动汇总原任务、历次返工、最后进展与未提交改动写入 `handover.md` 并按 `Codex → Gemini → Kimi → DeepSeek` 切给下一个可用执行者续做（交回含「交接自」时更新为新会话 ID 即可）；只读 `plan` / `review` 遇额度用完、超时（`124`）、网关故障或空交回时，自动跳过当前执行者重派下一个，不误标冷却。
+- **全员冷却（退出码 `75`）或写代码超时（退出码 `124`）**：立即停止重试（避免 Claude 空转烧额度），直接向用户汇报阻塞原因、`handover.md` 路径与恢复命令：
   ```bash
   agent-worker --task <任务号> --handover <交接单路径> <工作树>
   ```
-- **跨任务清上下文**：每完成一个独立任务的验收交付，提示用户执行 `/clear`（或 `/compact`）释放历史上下文；下一任务依托落盘的 Spec / ADR / 交接单无缝启动。
+- **抗上下文腐烂（Fresh-Context / Ralph 切片循环）**：多任务大需求通过 `bash "${CLAUDE_PLUGIN_ROOT}/scripts/worker.sh" ledger`（状态真源 + 项目内 `.devkit/tasks.md` 镜像，已自动加入 `.git/info/exclude`）维护跨会话进度。每验收完 ≥2 个切片或上下文变重时，运行 `worker.sh ledger capsule` 生成 **≤25 行续做胶囊** 并提示用户执行 `/clear`；新会话仅需读取 `.devkit/tasks.md` 或胶囊（<500 tokens）即可零腐烂接手下一片。

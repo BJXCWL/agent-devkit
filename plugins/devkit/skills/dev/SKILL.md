@@ -18,9 +18,9 @@ $ARGUMENTS
 2. **按需前置只读查证（Evidence First）**：
    - 局部明确改动直接进入派工；若设计稿、截图、长文档或跨模块兼容性存在不确定性，先派一次只读查证回答会影响接口或方案的具体问题。
    - 给查证稳定输入（明确提交版本或独立素材），避免读取正在改写的内容。
-3. **怎么拆单**：
-   - 小改动或紧密耦合的，一个执行者一次做完；会阻塞后续的先派；互不依赖的并行，起步两个，各用本需求独立的 worktree；共享接口先定接口和验收样例再分头做，接口还有歧义就先串行。拆不拆看重叠省下的时间是否大于多派工、多读仓和集成审核的时间。可执行的先派，其余细节随后补。
-   - 不派到主工作树；执行者在写时你不改同一棵树，同一棵树同时只有一个写入者。
+3. **拆单与抗腐烂切片账本（Fresh-Context Task Ledger）**：
+   - 小改动或紧密耦合的，一个执行者一次做完；多步需求先用 `bash "${CLAUDE_PLUGIN_ROOT}/scripts/worker.sh" ledger init "<目标>" [--spec ...] [--plan ...]` 与 `ledger add T-01 "<切片目标>" --files ... --verify ... [--parallel]` 登记切片（自动同步可读镜像 `.devkit/tasks.md` 并写入 `.git/info/exclude`，零 Git 脏文件）；若当前已存在 `.devkit/tasks.md`，直接读取接续，避免重复摸底。
+   - 会阻塞后续的先派；互不依赖的并行（`[P]`），起步两个，各用独立的 worktree；不派到主工作树，同一棵树同时只有一个写入者。每完成 ≥2 个切片或上下文变重时，运行 `worker.sh ledger capsule` 生成 ≤25 行续做胶囊并建议用户 `/clear` 开启零腐烂新会话续做。
 4. **经共享名额池增量派工（Code Incrementally & TDD First）**：
    - 新行为逻辑与缺陷修复优先采用 **TDD（先写失败测试 → 最小实现通过 → 必要清理）**，禁止无验证的大跨度堆砌。
    - 用 Bash 从目标仓库（或本需求的 worktree）调用下述脚本，放 `run_in_background` 跑，完成会通知。任务号在本会话内按 `T-01`、`T-02` 编，同一任务返工沿用原号。**任务单只写**：目标、相关路径/素材、约束、需同步修改的同类点、测试/TDD 要求和验收条件——执行者只看得到任务单和工作树。装依赖、代码平台操作、提交推送和合并由你做，不写进任务单。用带单引号的 heredoc，分隔符选不会出现在正文中的：
@@ -31,7 +31,7 @@ $ARGUMENTS
    DEVKIT_TASK
    ```
 
-   - **执行者与档位路由**：实现经 `agent-worker` 派出，执行者按额度自动选（Codex 本周用量 ≥90% 写代码、≥70% 方案让出，按 Kimi → DeepSeek → Gemini 找可用的；独立审查默认交给 OCR；报额度用完或需重新登录自动换下一个重派），交回第一行写明执行者和模型。模型档位按任务复杂度设 `DEVKIT_MODEL=<档位>`：`quick` 文案配置小修、`default` 默认开发、`deep` 跨模块与疑难根因（耗额度高，按需用）、`visual` 照设计稿改页面；指定执行者加 `DEVKIT_EXECUTOR=codex|kimi|deepseek|gemini`（审查另可 `ocr`）。额度和各档对应模型看 `agent-worker --models`。并发数和档位按同类任务的端到端耗时和返工次数调整。
+   - **执行者与档位路由**：实现经 `agent-worker` 派出，执行者按额度自动选（Codex 本周用量 ≥90% 写代码、≥70% 方案让出，超过后按 **Gemini → Kimi → DeepSeek** 找可用的；独立审查默认交给 OCR；报额度用完自动换人接力，只读方案/审查遇超时或网关故障自动兜底重派），交回第一行写明执行者和模型。模型档位按任务复杂度设 `DEVKIT_MODEL=<档位>`：`quick` 文案配置小修、`default` 默认开发、`deep` 跨模块与疑难根因（耗额度高，按需用）、`visual` 照设计稿改页面；指定执行者加 `DEVKIT_EXECUTOR=codex|gemini|kimi|deepseek`（审查另可 `ocr`）。额度和各档对应模型看 `agent-worker --models`。
    - **交接与异常处理**：执行者途中额度用完会自动交接给下一个（交回含「交接自」时，后续返工用新会话 ID，审 diff 时合并审查前任改动）；退出码 `3` 表示只读阶段工作区被改动、结果作废需重跑；`124` 表示超时（写代码会留交接单）；`75` 表示名额超时或全部执行者无额度（向用户报告，若输出交接单路径，额度恢复后用 `agent-worker --task T-01 --handover <交接单> <工作树>` 续做）。
    - **只读查证入口**：将 `implement` 换为 `evidence`（优先用 `agy` 支持截图，未装或 Gemini 冷却时降级到 `agent-worker --plan`）。模型通过 `DEVKIT_AGY_MODEL=<档位或模型 ID>` 选择：`quick`（Gemini 4 Hydrogen Medium 简单定位）、`default`（Gemini 4 Neon High 截图/设计稿/长文档）、`deep`（Gemini 4 Neon XHigh 跨模块复杂推理），或写具体模型 ID（如 `claude-opus-5-5`、`claude-sonnet-5-5`）；可用列表看 `/devkit:doctor`，实际模型记在标准错误「查证模型：…」中。
 5. **交回一份审一份**：
@@ -39,7 +39,7 @@ $ARGUMENTS
    - **返工**：意见写清文件位置、触发条件和预期行为，交回原会话：`DEVKIT_TASK=T-01 DEVKIT_RESUME=<会话ID> bash "${CLAUDE_PLUGIN_ROOT}/scripts/worker.sh" implement`，heredoc 写返工意见；你复审最终版本。简单遗漏直接打回；根因涉及跨模块行为或方案假设的，当即重审方案，按需提高档位。连续两次同一失败先重查假设和方案。
    - 执行者交回与方案冲突的仓库事实时，在既定目标内调整方案、重新派工；只有产品取舍或新增授权才找用户。
    - worker 失败时先检查退出信息与当前改动再决定续派，不把部分改动当完成。
-   - 每次审完记录结论：`agent-worker --verdict T-01 通过|返工 "一句话"`。
+   - 每次审完记录结论：`agent-worker --verdict T-01 通过|返工 "一句话"`，多切片任务同步运行 `worker.sh ledger done|rework T-01 ...`；若同一切片返工 ≥2 次或发现未记载的仓库陷阱，按 `taste-loop.md` §4（Compound Codify）在收尾提议沉淀 1 行规则。
 6. **完成前实证验收（Verification Before Completion）**：
    - **证据铁律**：严禁凭记忆或推断宣称「测试通过 / 构建正常」；必须在最终代码版本上核对真实命令输出与退出码，并验证至少一个关键边界条件，未覆盖条件单列。
    - 交付前的代码审查：项目适配节写了审查命令的照跑；另跑一次 `agent-worker --review <工作树> [基线分支]` 获取独立意见，逐条核实后采纳。

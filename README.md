@@ -11,11 +11,11 @@ Claude DevKit 将 **Claude Code × GPT（Codex）× Gemini** 的多模型协同�
 
 [![Claude Code Plugin](https://img.shields.io/badge/Claude%20Code-Plugin-6366f1?style=flat-square)](https://code.claude.com)
 [![Multi-Model](https://img.shields.io/badge/Multi--Model-Claude%20%C3%97%20GPT%20%C3%97%20Gemini-8b5cf6?style=flat-square)](#设计理念与多模型协作)
-[![SDLC Suite](https://img.shields.io/badge/SDLC-8%20Skills%20%2B%204%20Commands-0ea5e9?style=flat-square)](#全生命周期技能矩阵)
-[![Version](https://img.shields.io/badge/Version-0.6.0-10b981?style=flat-square)](plugins/devkit/.claude-plugin/plugin.json)
+[![SDLC Suite](https://img.shields.io/badge/SDLC-8%20Skills%20%2B%204%20Commands%20%2B%20Hooks-0ea5e9?style=flat-square)](#全生命周期技能矩阵)
+[![Version](https://img.shields.io/badge/Version-0.7.0-10b981?style=flat-square)](plugins/devkit/.claude-plugin/plugin.json)
 [![License: MIT](https://img.shields.io/badge/License-MIT-f59e0b?style=flat-square)](LICENSE)
 
-[设计理念](#设计理念与多模型协作) · [省额交接](#省额协作薄中枢--厚执行) · [规则融合与 Taste 进化](#自有规则融合与双向-taste-进化) · [SDLC 全流程](#软件开发生命周期sdlc全流程) · [技能矩阵](#全生命周期技能矩阵) · [快速安装](#快速安装) · [离线测试](#离线测试)
+[工程理论白皮书](docs/architecture.md) · [设计理念](#设计理念与多模型协作) · [省额与抗腐烂](#省额协作薄中枢--厚执行) · [规则融合与 Taste 进化](#自有规则融合与双向-taste-进化) · [SDLC 全流程](#软件开发生命周期sdlc全流程) · [技能矩阵](#全生命周期技能矩阵) · [快速安装](#快速安装) · [离线测试](#离线测试)
 
 </div>
 
@@ -37,9 +37,9 @@ Claude DevKit 将 **Claude Code × GPT（Codex）× Gemini** 的多模型协同�
 | 协作角色 | 负责模型 / 工具 | 擅长分工 |
 | :--- | :--- | :--- |
 | **技术总控 & 验收官** | **Claude Code** | 理解上下文、澄清需求、制定架构与验收标准、统筹派工、读真实 diff 做最终验收 |
-| **主力编码执行者** | **GPT（Codex）** *(经 `agent-worker`)* | 专注高质量代码实现与返工；本周额度临近上限时自动平滑切换至 Kimi / DeepSeek / Gemini，途中耗尽自动生成交接单续做 |
-| **多模态查证与视觉专家** | **Gemini** *(经 `agy` 只读计划模式)* | 解析设计稿、截图、录屏与长文档，开展只读跨模块取证与兼容性分析（未安装或冷却时自动降级到 `agent-worker --plan`） |
-| **独立第二视角审查** | **open-code-review（`ocr`）** | 跳出当前会话上下文偏见，提供客观独立的 diff 审查意见，与 Claude 形成双保险 |
+| **主力编码执行者** | **GPT（Codex）** *(经 `agent-worker`)* | 专注高质量代码实现与返工；本周额度临近上限时自动按 **`Gemini → Kimi → DeepSeek`** 平滑切换，途中耗尽自动生成交接单续做 |
+| **多模态查证与方案顾问** | **Gemini** *(经 `agy` 只读计划模式)* | 解析设计稿、截图、录屏与长文档，开展只读跨模块取证与独立第二方案（未装或冷却时自动兜底重派） |
+| **双阶对抗式独立审查** | **open-code-review（`ocr`）+ 异构复核** | 先过 Spec 规格门再跑故障注入四问，跳出作者上下文确认偏误，高置信度（≥80）过滤误报 |
 
 ---
 
@@ -52,9 +52,10 @@ Claude DevKit 内置了 [handoff-protocol.md](plugins/devkit/references/handoff-
 | :--- | :---: | :--- |
 | **需求澄清 · 架构设计 · ADR 权衡 · 最终裁决** | **Claude Code** | 仅处理高信噪比摘要、核心 hunk 与关键取舍，保持主会话极瘦 |
 | **大仓摸底（>3 个陌生文件）· 长日志 · 看图** | **`worker.sh evidence`** | 由 `agy` / `--plan` 在外部读完，仅回传精炼结论与精确 `文件:行号` |
-| **全部业务代码 · 前端样式 · 单测 / E2E 编写与调试** | **`worker.sh implement`** | 经 `agent-worker` 外包给 GPT / Kimi / DeepSeek / Gemini，零占用 Claude 编码上下文 |
+| **全部业务代码 · 前端样式 · 单测 / E2E 编写与调试** | **`worker.sh implement`** | 经 `agent-worker` 按 `Codex → Gemini → Kimi → DeepSeek` 外包，零占用 Claude 编码上下文 |
 | **自测跑批 · 全量 Diff 初筛** | **Worker 自测 + `ocr`** | `worker.sh` 自动要求执行者交回前跑通自测并**压缩交回 ≤ 30 行**；`ocr` 先筛出高置信度风险点，Claude 只复核关键 diff |
-| **返工与额度中断** | **`DEVKIT_RESUME` / `handover.md`** | 返工只传增量差值（不重发背景）；额度耗尽自动生成 `handover.md` 换人续做；单任务验收后提示 `/clear` 释放上下文 |
+| **跨 `/clear` 抗上下文腐烂（Ralph 切片循环）** | **`worker.sh ledger` + `.devkit/tasks.md`** | 双落点任务账本（自动写 `.git/info/exclude` 零污染 Git），随时导出 **≤ 25 行续做胶囊**，清屏后秒级满血接手下一片 |
+| **确定性边界护栏（Hooks Effect Boundary）** | **`hooks.json` + `guard.py`** | 原生 `PreToolUse` / `PostToolUse` 毫秒级阻断高危 Git 命令、保护敏感文件，并在高内存水位下自动将裸跑重编译引流至 `worker.sh verify` |
 
 ---
 
@@ -246,7 +247,7 @@ claude plugin uninstall devkit@claude-devkit
 
 ### 多执行者路由与退出码约定
 
-- **多模型实现**：`worker.sh implement` 委托 `agent-worker` 按配额自动在 Codex / Kimi / DeepSeek / Gemini 间路由，支持按任务复杂度切 `quick` / `default` / `deep` / `visual` 档位；额度耗尽自动交接并保留会话续做能力。
+- **多模型实现**：`worker.sh implement` 委托 `agent-worker` 按配额自动按 `Codex → Gemini → Kimi → DeepSeek` 路由，支持按任务复杂度切 `quick` / `default` / `deep` / `visual` 档位；额度耗尽自动交接并保留会话续做能力。
 - **只读查证**：`worker.sh evidence` 优先调用 `agy --print --mode plan`（按 `agy models` 实时解析 `quick` / `default` / `deep` 档位，列表缓存 24h）；未安装或 Gemini 冷却时平滑回退至 `agent-worker --plan`。
 - **统一退出码语义**：
   - `0`：执行/验证通过
@@ -273,10 +274,11 @@ claude plugin uninstall devkit@claude-devkit
 ## 环境变量配置
 
 <details>
-<summary><strong>展开查看全部 17 项可调环境变量</strong></summary>
+<summary><strong>展开查看全部 18 项可调环境变量</strong></summary>
 
 | 变量 | 默认值 | 说明 |
 | :--- | :--- | :--- |
+| `DEVKIT_GUARD` | `enforce` | 原生 Hooks 确定性护栏模式：`enforce`（阻断毁灭命令 + 高内存重编译引流）/ `strict` / `warn` / `off` |
 | `DEVKIT_MAX_SLOTS` | 动态计算 | 强制覆盖本地定向构建/测试并发名额上限（正整数） |
 | `DEVKIT_REMOTE_SLOTS` | `max(4, hw_cap × 2)` | 远程模型派工通道（`implement` / `evidence`）并发上限 |
 | `DEVKIT_BUILD_JOBS` | 弹性（空闲 2–4 / 并发 1） | 强制覆盖单次本地编译并发线程数（注入 `CMAKE`/`CTEST`/`CARGO`/`RAYON`） |
@@ -308,27 +310,32 @@ claude-devkit/
 ├── .claude-plugin/
 │   └── marketplace.json              # Claude Code 插件市场清单
 ├── docs/
+│   ├── architecture.md               # 六大 Agent Harness 工程理论与架构设计白皮书
 │   └── assets/
 │       ├── sdlc-workflow-light.png   # SDLC 全流程工程架构图（浅色主题）
 │       └── sdlc-workflow-dark.png    # SDLC 全流程工程架构图（暗色主题）
 ├── plugins/
 │   └── devkit/
 │       ├── .claude-plugin/
-│       │   └── plugin.json           # devkit 插件元信息
+│       │   └── plugin.json           # devkit 插件元信息（v0.7.0）
+│       ├── hooks/
+│       │   └── hooks.json            # PreToolUse / PostToolUse 原生确定性护栏注册
 │       ├── commands/
 │       │   ├── adapt.md                           # /devkit:adapt 扫描已有规则并生成最小适配草稿
 │       │   ├── brief.md                           # /devkit:brief 生成架构 + 原型单文件 HTML 评审台
 │       │   ├── doctor.md                          # /devkit:doctor 环境与配额诊断
-│       │   └── status.md                          # /devkit:status 名额池与验证记录
+│       │   └── status.md                          # /devkit:status 名额池、切片账本与验证记录
 │       ├── references/
 │       │   ├── project-adapter.md                 # 项目 CLAUDE.md「devkit 适配」五层融合规范
-│       │   ├── handoff-protocol.md                # Claude ⇄ agent-worker 省额分工与双向交接协议
-│       │   ├── taste-loop.md                      # 双向 Taste 自我学习与校准提升协议
+│       │   ├── handoff-protocol.md                # Claude ⇄ agent-worker 省额分工与抗腐烂切片协议
+│       │   ├── taste-loop.md                      # 双向 Taste 进化与高信号 Compound Codify 协议
 │       │   └── resource-optimization.md           # 本地三通道调度与编译测试提速指南
 │       ├── scripts/
 │       │   ├── capacity.py                        # 系统负载采样、三通道名额池、共享缓存与进程树托管
+│       │   ├── guard.py / guard.sh                # 毫秒级确定性安全阻断与高内存重编译引流守卫
+│       │   ├── ledger.py                          # 跨 /clear 任务切片账本与 .devkit/tasks.md 镜像同步
 │       │   ├── review_board.py                    # 单文件 HTML 架构 + 原型双模评审与 Delta 生成器
-│       │   └── worker.sh                          # 统一调度入口（doctor/status/clean/brief/verify/implement/evidence）
+│       │   └── worker.sh                          # 统一调度入口（doctor/status/ledger/clean/brief/verify/implement/evidence）
 │       └── skills/
 │           ├── discover/SKILL.md                  # 01 · 需求调研与规格澄清
 │           ├── architect/SKILL.md                 # 02 · 架构设计与 ADR / DAG 拆解
@@ -345,6 +352,7 @@ claude-devkit/
 │           │   └── references/review-rubric.md    #    └ 置信度 ≥80 评分标尺与静默失败核查表
 │           └── taste/SKILL.md                     # 演进 · 个人 Taste 学习、本地适配与校准提升
 ├── tests/
+│   ├── eval_suite.py                 # 12-Factor 黄金评测：渐进式披露预算、Hooks 攻防矩阵、跨 Worktree 账本与开源隐私门禁
 │   ├── smoke.py                      # 全技能清单、路由、查证降级与输入安全离线测试
 │   ├── capacity_test.py              # 多进程并发排队、自调上限、双通道与进程树清理测试
 │   └── route_test.py                 # agent-worker 路由、冷却与中途交接离线测试
@@ -362,6 +370,7 @@ claude-devkit/
 # 如需指定特定 Bash 路径，可先设置 DEVKIT_BASH：
 # export DEVKIT_BASH="/path/to/bash"
 
+python -X utf8 tests/eval_suite.py
 python -X utf8 tests/smoke.py
 python -X utf8 tests/capacity_test.py
 

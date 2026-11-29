@@ -25,6 +25,7 @@ native() {
 
 runner="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -W)/capacity.py"
 board="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -W)/review_board.py"
+ledger="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -W)/ledger.py"
 action=${1:-}
 
 agy_cmd() {  # 输出 agy 的可执行路径（每行一个参数），没装则不输出
@@ -111,10 +112,18 @@ case "$action" in
     else
       echo 'Git 工作区: 请在目标仓库内启动开发任务'
     fi
+    echo "确定性护栏 (Hooks): 就绪（DEVKIT_GUARD=${DEVKIT_GUARD:-enforce}）"
     exit 0 ;;
   status)
     [[ -n $PY ]] || die '找不到 python。' 127
-    exec "$PY" "$runner" status ;;
+    "$PY" "$runner" status
+    rc=$?
+    "$PY" "$ledger" status --quiet-empty 2>/dev/null || true
+    exit $rc ;;
+  ledger)
+    shift
+    [[ -n $PY ]] || die '找不到 python。' 127
+    exec "$PY" "$ledger" "$@" ;;
   clean)
     shift
     [[ -n $PY ]] || die '找不到 python。' 127
@@ -131,7 +140,7 @@ case "$action" in
     [[ -n $PY ]] || die '找不到 python。' 127
     exec "$PY" "$runner" verify "$@" ;;
   implement|evidence) ;;
-  *) die '用法: bash worker.sh doctor | status | clean [--apply] | brief <plan|prototype|demo> ... | verify 命令 [参数] | implement | evidence（派工单经标准输入传入）' ;;
+  *) die '用法: bash worker.sh doctor | status | ledger <init|add|start|rework|done|fact|capsule|status|clear> ... | clean [--apply] | brief <plan|prototype|demo> ... | verify 命令 [参数] | implement | evidence（派工单经标准输入传入）' ;;
 esac
 [[ -n $PY ]] || die '找不到 python。' 127
 need git

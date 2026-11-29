@@ -42,4 +42,4 @@ $ARGUMENTS
    - 读取真实 diff，核对修复是否直击根因、是否引入副作用或遗漏边界。
    - 在最终代码版本上重新运行复现用例与受影响回归测试（`bash "${CLAUDE_PLUGIN_ROOT}/scripts/worker.sh" verify <测试命令>`），**严禁凭推理宣称已修复**（等待名额超时返回退出码 `75` 时用 `/devkit:status` 查看占用，不紧密重试）。
    - 交付前记录结论 `agent-worker --verdict <任务号> 通过|返工 "一句话"`，必要时补跑 `agent-worker --review <工作树> [基线分支]`。
-   - 最终汇报必须包含：**根因结论**、**修复改动**、**新增回归测试**、**复现前后实测对比**，以及一句话**防复发要点**（可供沉淀到项目规则或测试中）。
+   - 最终汇报必须包含：**根因结论**、**修复改动**、**新增回归测试**、**复现前后实测对比**，以及一句话**防复发要点**；若根因属于文档未记载的跨模块隐式耦合或静默失败陷阱，按 `${CLAUDE_PLUGIN_ROOT}/references/taste-loop.md` §4（Compound Codify）提议追加 1 行铁律至最近 `CLAUDE.md` 或记入 `worker.sh ledger fact`。
