@@ -60,38 +60,7 @@ Claude DevKit 将 **Claude Code × GPT（Codex）× Gemini** 的多模型协同�
 
 ## 软件开发生命周期（SDLC）全流程
 
-```mermaid
-flowchart TB
-    subgraph Planning["Phase 1 · 探索与设计（全程只读）"]
-        direction LR
-        D1["1. 需求调研\n/devkit:discover\n探索现状 · 澄清访谈 · 验收契约"]
-        D2["2. 架构设计\n/devkit:architect\n系统边界 · 接口契约 · ADR 权衡"]
-        D3["3. 前端 UI/UX\n/devkit:uiux\nToken 盘点 · 状态矩阵 · 设计稿核对"]
-        D1 --> D2
-        D1 --> D3
-        D2 --> D3
-    end
-
-    subgraph Delivery["Phase 2 · 实现、调试与审查（共享名额池护航）"]
-        direction LR
-        E1["4. 开发实现\n/devkit:dev\n增量派工 · 单写者纪律 · 验收闭环"]
-        E2["5. Bug 排查\n/devkit:debug\n复现先行 · 根因假设 · 防回归测试"]
-        E3["6. 独立审查\n/devkit:review\n四轴核查 · 第二意见 · 分级结论"]
-        E1 <--> E2
-        E1 --> E3
-        E2 --> E3
-    end
-
-    subgraph Runtime["Phase 3 · 底层统一执行引擎（worker.sh + capacity.py）"]
-        direction LR
-        R1["动态执行名额池\nCPU/内存采样 · 常规/全量双通道 · 进程树回收"]
-        R2["多模型按额度路由\nagent-worker: Codex / Kimi / DeepSeek / Gemini"]
-        R3["只读查证 & 独立审查\nagy (多模态 plan) · open-code-review (ocr)"]
-    end
-
-    Planning --> Delivery
-    Delivery --> Runtime
-```
+![Claude DevKit SDLC 全流程架构](docs/assets/sdlc-workflow.png)
 
 ---
 
@@ -282,6 +251,9 @@ claude plugin uninstall devkit@claude-devkit
 claude-devkit/
 ├── .claude-plugin/
 │   └── marketplace.json              # Claude Code 插件市场清单
+├── docs/
+│   └── assets/
+│       └── sdlc-workflow.png         # SDLC 全流程架构图
 ├── plugins/
 │   └── devkit/
 │       ├── .claude-plugin/
