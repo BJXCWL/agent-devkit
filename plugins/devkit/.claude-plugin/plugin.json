@@ -1,7 +1,7 @@
 {
   "name": "devkit",
-  "version": "0.3.0-win.8",
-  "description": "Claude Code 多会话开发工作流插件（Windows 原生版）：动态自调执行名额池、经 agent-worker 按额度派工与中途交接、独立只读查证与代码审查。",
+  "version": "0.4.0-win.1",
+  "description": "Claude Code 全生命周期（SDLC）研发套件（Windows 原生版）：覆盖需求调研、架构设计、前端 UI/UX、开发实现、系统化 Debug 与多维度独立审查，底层统一接入跨会话动态名额池与多模型按额度路由。",
   "author": {
     "name": "BJXCWL"
   },
@@ -11,9 +11,13 @@
   "keywords": [
     "claude-code",
     "claude-plugin",
+    "sdlc",
+    "spec-driven-development",
     "windows",
     "workflow",
     "multi-agent",
+    "uiux",
+    "debugging",
     "code-review"
   ]
 }

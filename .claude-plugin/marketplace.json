@@ -1,7 +1,7 @@
 {
   "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
   "name": "claude-devkit",
-  "description": "Claude Code native Windows multi-session development workflow plugin with dynamic slot admission, multi-agent routing, and independent review.",
+  "description": "End-to-end SDLC workflow plugin suite for Claude Code on native Windows: requirements discovery, architecture design, frontend UI/UX, dev implementation, systematic debugging, and multi-axis code review over a shared dynamic slot pool.",
   "owner": {
     "name": "BJXCWL"
   },
@@ -13,7 +13,7 @@
       "author": {
         "name": "BJXCWL"
       },
-      "description": "Claude Code 多会话开发工作流插件（Windows 原生版）：动态自调执行名额池、经 agent-worker 按额度多模型路由与中途交接、agy 只读查证与独立审查。"
+      "description": "Claude Code 全生命周期（SDLC）研发套件（Windows 原生版）：覆盖需求调研、架构设计、前端 UI/UX、开发实现、系统化 Debug 与多维度审查，底层统一接入跨会话动态执行名额池与多模型按额度路由。"
     }
   ]
 }

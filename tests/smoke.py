@@ -14,12 +14,13 @@ catalog = json.loads((ROOT / ".claude-plugin/marketplace.json").read_text(encodi
 entry, = catalog["plugins"]
 plugin = ROOT / entry["source"]
 assert entry["name"] == json.loads((plugin / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))["name"]
+SKILLS = ("discover", "architect", "uiux", "dev", "debug", "review")
 pages = [plugin / "commands" / f"{n}.md" for n in ("doctor", "status")] + \
-        [plugin / "skills" / n / "SKILL.md" for n in ("dev", "review")]
+        [plugin / "skills" / n / "SKILL.md" for n in SKILLS]
 for page in pages:
     command = page.read_text(encoding="utf-8")
     assert command.startswith("---\n") and "${CLAUDE_PLUGIN_ROOT}/scripts/worker.sh" in command, page
-for n in ("dev", "review"):
+for n in SKILLS:
     head = (plugin / "skills" / n / "SKILL.md").read_text(encoding="utf-8").split("---")[1]
     assert f"name: {n}" in head and "description:" in head and "不需要用户输入" in head
 
