@@ -1,0 +1,292 @@
+"""Shared admission across concurrent processes (native Windows + Git Bash). Run: python tests/capacity_test.py"""
+import importlib.util
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from unittest.mock import patch
+
+scripts = Path(__file__).resolve().parents[1] / "plugins/devkit/scripts"
+spec = importlib.util.spec_from_file_location("capacity", scripts / "capacity.py")
+capacity = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(capacity)
+BASH = os.environ.get("DEVKIT_BASH") or shutil.which("bash")
+PY = sys.executable
+WORKER = [BASH, str(scripts / "worker.sh")]
+
+
+def py(code):
+    return [PY, "-c", code]
+
+
+class CapacityTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.state = self.root / "state/claude-devkit"
+        self.state.mkdir(parents=True)
+        self.env = dict(os.environ, XDG_STATE_HOME=str(self.state.parent))
+        self.env.pop("DEVKIT_ACTIVE_JOB", None)
+        self.env.update(DEVKIT_MAX_SLOTS="1", DEVKIT_RAMP_SECONDS="0",
+                        DEVKIT_SAMPLE='{"source": "fixture", "cpu": 10, "memory": 20}')
+        self.seed(cpu=10, memory=20)
+
+    def seed(self, **values):
+        (self.state / "pressure.json").write_text(json.dumps(
+            dict(values, source="fixture", time=time.time())))
+
+    def status(self, cwd=None):
+        return subprocess.check_output(WORKER + ["status"], env=self.env, cwd=cwd,
+                                       encoding="utf-8")
+
+    def wait_for(self, path, tries=200):
+        for _ in range(tries):
+            if path.exists():
+                return True
+            time.sleep(0.05)
+        return False
+
+    def test_sessions_share_slot_and_preserve_exit_code(self):
+        first_dir, second_dir = self.root / "A", self.root / "B"
+        first_dir.mkdir()
+        second_dir.mkdir()
+        hold = ("from pathlib import Path; import time; Path('started').touch()\n"
+                "while not Path('finish').exists(): time.sleep(0.1)")
+        first = subprocess.Popen(WORKER + ["verify", *py(hold)], cwd=first_dir, env=self.env)
+        try:
+            self.assertTrue(self.wait_for(first_dir / "started"))
+            self.assertIn(str(first_dir), self.status())
+            second = subprocess.Popen(
+                WORKER + ["verify", *py("from pathlib import Path; Path('started').touch(); raise SystemExit(19)")],
+                cwd=second_dir, env=self.env, stderr=subprocess.PIPE, encoding="utf-8")
+            try:
+                self.assertIn("等待", second.stderr.readline())
+                snapshot = self.status()
+                self.assertIn(str(first_dir), snapshot)
+                self.assertIn("等待 ·", snapshot)
+                self.assertIn(str(second_dir), snapshot)
+                self.assertIn("运行", snapshot)
+                self.assertFalse((second_dir / "started").exists())
+                (first_dir / "finish").touch()
+                self.assertEqual(first.wait(10), 0)
+                self.assertEqual(second.wait(15), 19)
+                self.assertTrue((second_dir / "started").exists())
+            finally:
+                second.stderr.close()
+                if second.poll() is None:
+                    second.kill()
+                    second.wait(10)
+        finally:
+            (first_dir / "finish").touch()
+            first.wait(10)
+
+    def test_pressure_blocks_then_recovers(self):
+        env = {k: v for k, v in self.env.items() if k != "DEVKIT_SAMPLE"}
+        with patch.dict(os.environ, env, clear=True), patch.object(capacity, "WAIT_SECONDS", 0):
+            for cpu, memory in ((100, 83), (50, 85)):
+                self.seed(cpu=cpu, memory=memory)
+                self.assertEqual(capacity.run("verify", py(f"open(r'{self.root / 'ran'}','w')")), 75)
+                self.assertFalse((self.root / "ran").exists())
+            self.seed(cpu=20, memory=84)
+            self.assertEqual(capacity.run("verify", py("pass")), 0)
+
+    def test_released_slot_refreshes_old_high_sample_once(self):
+        self.seed(cpu=99, memory=40)
+        released = time.time()
+        with patch.object(capacity, "sample", return_value={"source": "fixture", "cpu": 95, "memory": 83}) as probe:
+            self.assertEqual(capacity.recent(self.state, released)["cpu"], 95)
+            self.assertEqual(capacity.recent(self.state, released)["cpu"], 95)
+            probe.assert_called_once()
+
+    def test_budget_defaults_and_user_overrides(self):
+        cases = (("jest file", "jest file --runInBand"), ("jest -w3", "jest -w3"),
+                 ("npx vitest run x", "npx vitest run x --maxWorkers=1"),
+                 ("npx.cmd vitest run x", "npx.cmd vitest run x --maxWorkers=1"),
+                 ("vitest", "vitest run --maxWorkers=1"),
+                 ("pnpm exec playwright test", "pnpm exec playwright test --workers=1"),
+                 ("jest -- a", "jest --runInBand -- a"),
+                 ("vitest run --maxWorkers 2", "vitest run --maxWorkers 2"),
+                 ("npm test -- a", "npm test -- a"))
+        for source, expected in cases:
+            with self.subTest(source=source):
+                self.assertEqual(capacity.bounded_command(source.split()), expected.split())
+
+    def test_nested_verify_reuses_outer_slot_and_saves_result(self):
+        # The outer process is a fake Codex implementation invoking the real verify entry point.
+        result = subprocess.run([PY, str(scripts / "capacity.py"), "implement",
+                                 *WORKER, "verify", *py("raise SystemExit(17)")], env=self.env,
+                                cwd=self.root, timeout=30)
+        self.assertEqual(result.returncode, 17)
+        output = self.status(self.root)
+        self.assertIn("退出码 17", output)
+        self.assertIn("执行名额 0/1", output)
+
+    def hold(self, folder, env):
+        folder.mkdir()
+        code = ("from pathlib import Path; import time; Path('started').touch()\n"
+                "while not Path('finish').exists(): time.sleep(0.1)")
+        return subprocess.Popen(WORKER + ["verify", *py(code)], cwd=folder, env=env,
+                                stderr=subprocess.PIPE, encoding="utf-8")
+
+    def test_spare_capacity_runs_jobs_in_parallel(self):
+        env = dict(self.env, DEVKIT_MAX_SLOTS="2")
+        a, b = self.root / "A", self.root / "B"
+        first, second = self.hold(a, env), self.hold(b, env)
+        try:
+            self.assertTrue(self.wait_for(a / "started") and self.wait_for(b / "started"))
+            self.assertIn("执行名额 2/2", subprocess.check_output(
+                WORKER + ["status"], env=env, encoding="utf-8"))
+        finally:
+            for folder, proc in ((a, first), (b, second)):
+                (folder / "finish").touch()
+                proc.wait(15)
+                proc.stderr.close()
+
+    def test_extra_job_waits_for_ramp_and_headroom(self):
+        env = dict(self.env, DEVKIT_MAX_SLOTS="3", DEVKIT_RAMP_SECONDS="600")
+        a, b = self.root / "A", self.root / "B"
+        first = self.hold(a, env)
+        try:
+            self.assertTrue(self.wait_for(a / "started"))
+            b.mkdir()
+            second = subprocess.run(WORKER + ["verify", *py("open('ran','w')")], cwd=b,
+                                    env=dict(env, DEVKIT_WAIT_SECONDS="2"), capture_output=True,
+                                    encoding="utf-8", timeout=60)
+            self.assertEqual(second.returncode, 75)
+            self.assertIn("刚启动", second.stderr)
+            self.assertFalse((b / "ran").exists())
+        finally:
+            (a / "finish").touch()
+            first.wait(15)
+            first.stderr.close()
+        self.assertTrue(capacity.pressure({"cpu": 76, "memory": 10}, running=1))
+        self.assertFalse(capacity.pressure({"cpu": 76, "memory": 10}, running=0))
+
+    def test_learned_ceiling_drops_on_overload_and_recovers(self):
+        jobs = [{}, {}]
+        with patch.dict(os.environ, {"DEVKIT_RAMP_SECONDS": "0"}):
+            self.seed(cpu=95, memory=50)
+            note, _ = capacity.admission_note(self.state, 4, jobs, learn=True)
+            self.assertIn("负载", note)
+            state = json.loads((self.state / "state.json").read_text(encoding="utf-8"))
+            self.assertEqual(capacity.effective_cap(state, 4), 2)
+            self.assertIn("名额已满 2/2", capacity.admission_note(self.state, 4, jobs, learn=True)[0])
+            self.seed(cpu=20, memory=30)
+            self.assertIsNone(capacity.admission_note(self.state, 4, [{}], learn=True)[0])
+            state = json.loads((self.state / "state.json").read_text(encoding="utf-8"))
+            self.assertEqual(capacity.effective_cap(state, 4), 3)
+
+    def test_full_verify_has_own_lane(self):
+        # One normal slot is busy: a full verification still starts in its own lane, a second full
+        # one queues behind it, and a normal job still queues for the normal slot.
+        a, b, c, d = (self.root / n for n in "ABCD")
+        normal = self.hold(a, self.env)
+        b.mkdir()
+        code = ("from pathlib import Path; import time; Path('started').touch()\n"
+                "while not Path('finish').exists(): time.sleep(0.1)")
+        full = subprocess.Popen(WORKER + ["verify", *py(code), "-Full"], cwd=b, env=self.env,
+                                stderr=subprocess.PIPE, encoding="utf-8")
+        try:
+            self.assertTrue(self.wait_for(a / "started") and self.wait_for(b / "started"))
+            snapshot = self.status()
+            self.assertIn("执行名额 1/1", snapshot)
+            self.assertIn("全量验证通道 1/1", snapshot)
+            self.assertIn("运行·全量 ·", snapshot)
+            quick = dict(self.env, DEVKIT_WAIT_SECONDS="2")
+            for folder, extra, note in ((c, ["-Full"], "全量验证通道已占用"), (d, [], "名额已满")):
+                folder.mkdir()
+                result = subprocess.run(WORKER + ["verify", *py("open('ran','w')"), *extra], cwd=folder,
+                                        env=quick, capture_output=True, encoding="utf-8", timeout=60)
+                self.assertEqual(result.returncode, 75)
+                self.assertIn(note, result.stderr)
+                self.assertFalse((folder / "ran").exists())
+        finally:
+            for folder, proc in ((a, normal), (b, full)):
+                (folder / "finish").touch()
+                proc.wait(15)
+                proc.stderr.close()
+
+    def test_lane_classification(self):
+        lane = capacity.lane
+        self.assertEqual(lane("verify", ["pwsh", "-File", ".ai/verify.ps1", "be", "-Repo", "x"]), "full")
+        self.assertEqual(lane("verify", ["pwsh", "-File", ".ai/verify.ps1", "fe", "-Fast"]), "normal")
+        self.assertEqual(lane("verify", ["bash", "-c", "pwsh -File .ai/verify.ps1 changed -Full"]), "full")
+        self.assertEqual(lane("verify", ["pwsh", "-File", ".ai/verify.ps1", "changed", "-PlanOnly"]), "normal")
+        self.assertEqual(lane("verify", ["mvn", "test"]), "normal")
+        self.assertEqual(lane("implement", ["codex", "-Full"]), "normal")
+        for level in ("full", "normal"):
+            with patch.object(capacity, "_plan_level", return_value=level):
+                self.assertEqual(lane("verify", ["pwsh", "-File", ".ai/verify.ps1", "changed"]), level)
+                self.assertEqual(lane("verify", ["bash", "-c", "cd X && pwsh -File .ai/verify.ps1 changed"]), level)
+        self.assertEqual(capacity._verify_tokens(
+            ["bash", "-lc", 'cd /d/x && pwsh -NoProfile -File .ai/verify.ps1 changed -Path "D:\\a b" 2>&1 | tail']),
+            [".ai/verify.ps1", "changed", "-Path", "D:/a b"])
+
+    def test_full_lane_load_does_not_lower_normal_ceiling(self):
+        with patch.dict(os.environ, {"DEVKIT_RAMP_SECONDS": "0"}):
+            self.seed(cpu=95, memory=50)
+            note, _ = capacity.admission_note(self.state, 4, [{}], learn=True, others=[{}])
+            self.assertIn("负载", note)
+            self.assertEqual(capacity.effective_cap(capacity.read_json(self.state / "state.json"), 4), 4)
+            # Same overload without a full job running does lower it.
+            capacity.admission_note(self.state, 4, [{}], learn=True)
+            self.assertEqual(capacity.effective_cap(capacity.read_json(self.state / "state.json"), 4), 1)
+
+    def test_ceiling_follows_hardware(self):
+        with patch.dict(os.environ, {"DEVKIT_MAX_SLOTS": ""}):
+            cap = capacity.ceiling()
+        self.assertGreaterEqual(cap, 1)
+        self.assertLessEqual(cap, max(1, (os.cpu_count() or 1) // capacity.CPUS_PER_SLOT))
+
+    def test_stray_nested_verify_is_refused(self):
+        env = dict(self.env, DEVKIT_ACTIVE_JOB="not-running")
+        result = subprocess.run(WORKER + ["verify", *py("pass")], env=env, cwd=self.root,
+                                capture_output=True, encoding="utf-8", timeout=30)
+        self.assertEqual(result.returncode, 75)
+
+    def test_finished_job_kills_leftover_grandchild_and_releases_slot(self):
+        grandchild = "import time; from pathlib import Path; Path('ready').touch(); time.sleep(4); Path('leaked').touch()"
+        spawn = ("import subprocess,sys,time; from pathlib import Path\n"
+                 "subprocess.Popen([sys.executable,'-c',sys.argv[1]])\n"
+                 "while not Path('ready').exists(): time.sleep(0.05)")
+        result = subprocess.run(WORKER + ["verify", PY, "-c", spawn, grandchild], env=self.env,
+                                cwd=self.root, timeout=30)
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("执行名额 0/1", self.status(self.root))
+        time.sleep(4.5)
+        self.assertFalse((self.root / "leaked").exists())
+
+    def test_clean_revision_and_failed_proof(self):
+        project = self.root / "repo"
+        project.mkdir()
+        subprocess.run(["git", "init", "-q"], cwd=project, check=True)
+        subprocess.run(["git", "-c", "user.name=fixture", "-c", "user.email=test@example.org",
+                        "commit", "-q", "--allow-empty", "-m", "fixture"], cwd=project, check=True)
+        sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=project, text=True).strip()
+        subprocess.run(WORKER + ["verify", *py("pass")], env=self.env, cwd=project, check=True)
+        self.assertIn(sha + " → " + sha, self.status(project))
+        (project / "new.txt").touch()
+        subprocess.run(WORKER + ["verify", *py("raise SystemExit(1)")], env=self.env, cwd=project)
+        result = self.status(project)
+        self.assertIn("退出码 1", result)
+        self.assertIn("含未提交改动", result)
+
+    def test_unavailable_probe_is_explicit(self):
+        with patch.object(capacity, "_system_times", side_effect=OSError):
+            result = capacity.sample()
+        self.assertEqual(result, {"source": "Windows"})
+        self.assertIn("不可用", capacity.summary(result))
+
+    def test_real_host_measurement(self):
+        data = capacity.sample()
+        self.assertTrue(0 <= data["cpu"] <= 100 and 0 <= data["memory"] <= 100, data)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,19 @@
+{
+  "name": "devkit",
+  "version": "0.3.0-win.8",
+  "description": "Claude Code 多会话开发工作流插件（Windows 原生版）：动态自调执行名额池、经 agent-worker 按额度派工与中途交接、独立只读查证与代码审查。",
+  "author": {
+    "name": "BJXCWL"
+  },
+  "homepage": "https://github.com/BJXCWL/claude-devkit",
+  "repository": "https://github.com/BJXCWL/claude-devkit",
+  "license": "MIT",
+  "keywords": [
+    "claude-code",
+    "claude-plugin",
+    "windows",
+    "workflow",
+    "multi-agent",
+    "code-review"
+  ]
+}
