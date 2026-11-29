@@ -1,6 +1,6 @@
 {
   "name": "devkit",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "以 Claude Code 为中枢的生产级多模型 Agent Harness 与 SDLC 套件：原生 Hooks 确定性护栏、跨 /clear 抗腐烂任务账本（.devkit/tasks.md）、Codex+Gemini 优先异构路由、双阶对抗审查与双向 Taste 复利进化。",
   "author": {
     "name": "BJXCWL"

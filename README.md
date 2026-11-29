@@ -12,7 +12,7 @@ Claude DevKit 将 **Claude Code × GPT（Codex）× Gemini** 的多模型协同�
 [![Claude Code Plugin](https://img.shields.io/badge/Claude%20Code-Plugin-6366f1?style=flat-square)](https://code.claude.com)
 [![Multi-Model](https://img.shields.io/badge/Multi--Model-Claude%20%C3%97%20GPT%20%C3%97%20Gemini-8b5cf6?style=flat-square)](#设计理念与多模型协作)
 [![SDLC Suite](https://img.shields.io/badge/SDLC-8%20Skills%20%2B%204%20Commands%20%2B%20Hooks-0ea5e9?style=flat-square)](#全生命周期技能矩阵)
-[![Version](https://img.shields.io/badge/Version-0.7.0-10b981?style=flat-square)](plugins/devkit/.claude-plugin/plugin.json)
+[![Version](https://img.shields.io/badge/Version-0.7.1-10b981?style=flat-square)](plugins/devkit/.claude-plugin/plugin.json)
 [![License: MIT](https://img.shields.io/badge/License-MIT-f59e0b?style=flat-square)](LICENSE)
 
 [工程理论白皮书](docs/architecture.md) · [设计理念](#设计理念与多模型协作) · [省额与抗腐烂](#省额协作薄中枢--厚执行) · [规则融合与 Taste 进化](#自有规则融合与双向-taste-进化) · [SDLC 全流程](#软件开发生命周期sdlc全流程) · [技能矩阵](#全生命周期技能矩阵) · [快速安装](#快速安装) · [离线测试](#离线测试)
@@ -54,7 +54,7 @@ Claude DevKit 内置了 [handoff-protocol.md](plugins/devkit/references/handoff-
 | **大仓摸底（>3 个陌生文件）· 长日志 · 看图** | **`worker.sh evidence`** | 由 `agy` / `--plan` 在外部读完，仅回传精炼结论与精确 `文件:行号` |
 | **全部业务代码 · 前端样式 · 单测 / E2E 编写与调试** | **`worker.sh implement`** | 经 `agent-worker` 按 `Codex → Gemini → Kimi → DeepSeek` 外包，零占用 Claude 编码上下文 |
 | **自测跑批 · 全量 Diff 初筛** | **Worker 自测 + `ocr`** | `worker.sh` 自动要求执行者交回前跑通自测并**压缩交回 ≤ 30 行**；`ocr` 先筛出高置信度风险点，Claude 只复核关键 diff |
-| **跨 `/clear` 抗上下文腐烂（Ralph 切片循环）** | **`worker.sh ledger` + `.devkit/tasks.md`** | 双落点任务账本（自动写 `.git/info/exclude` 零污染 Git），随时导出 **≤ 25 行续做胶囊**，清屏后秒级满血接手下一片 |
+| **跨 `/clear` 抗上下文腐烂 & 耗时考核** | **`worker.sh ledger` + `.devkit/tasks.md`** | 双落点任务账本（自动写 `.git/info/exclude`），`DEVKIT_TASK` 自动采集**总耗时 / 纯执行 / 排队等待 / 返工损耗**并落库 `task-metrics.jsonl`，`ledger stats` 按任务类型考核 P50/P90 与提速瓶颈；`ledger capsule` 导出 ≤25 行跨会话胶囊 |
 | **确定性边界护栏（Hooks Effect Boundary）** | **`hooks.json` + `guard.py`** | 原生 `PreToolUse` / `PostToolUse` 毫秒级阻断高危 Git 命令、保护敏感文件，并在高内存水位下自动将裸跑重编译引流至 `worker.sh verify` |
 
 ---

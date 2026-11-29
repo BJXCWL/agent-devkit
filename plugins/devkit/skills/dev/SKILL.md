@@ -19,7 +19,7 @@ $ARGUMENTS
    - 局部明确改动直接进入派工；若设计稿、截图、长文档或跨模块兼容性存在不确定性，先派一次只读查证回答会影响接口或方案的具体问题。
    - 给查证稳定输入（明确提交版本或独立素材），避免读取正在改写的内容。
 3. **拆单与抗腐烂切片账本（Fresh-Context Task Ledger）**：
-   - 小改动或紧密耦合的，一个执行者一次做完；多步需求先用 `bash "${CLAUDE_PLUGIN_ROOT}/scripts/worker.sh" ledger init "<目标>" [--spec ...] [--plan ...]` 与 `ledger add T-01 "<切片目标>" --files ... --verify ... [--parallel]` 登记切片（自动同步可读镜像 `.devkit/tasks.md` 并写入 `.git/info/exclude`，零 Git 脏文件）；若当前已存在 `.devkit/tasks.md`，直接读取接续，避免重复摸底。
+   - 小改动或紧密耦合的，一个执行者一次做完；多步需求先用 `bash "${CLAUDE_PLUGIN_ROOT}/scripts/worker.sh" ledger init "<目标>" [--spec ...] [--plan ...]` 与 `ledger add T-01 "<切片目标>" [--kind backend|frontend|uiux|bugfix|test|refactor|arch|config] --files ... --verify ... [--parallel]` 登记切片（自动同步可读镜像 `.devkit/tasks.md` 并写入 `.git/info/exclude`，零 Git 脏文件；带 `DEVKIT_TASK=T-01` 派工会自动累计执行、排队与返工耗时）；若已存在 `.devkit/tasks.md` 直接读取接续。
    - 会阻塞后续的先派；互不依赖的并行（`[P]`），起步两个，各用独立的 worktree；不派到主工作树，同一棵树同时只有一个写入者。每完成 ≥2 个切片或上下文变重时，运行 `worker.sh ledger capsule` 生成 ≤25 行续做胶囊并建议用户 `/clear` 开启零腐烂新会话续做。
 4. **经共享名额池增量派工（Code Incrementally & TDD First）**：
    - 新行为逻辑与缺陷修复优先采用 **TDD（先写失败测试 → 最小实现通过 → 必要清理）**，禁止无验证的大跨度堆砌。
@@ -39,7 +39,7 @@ $ARGUMENTS
    - **返工**：意见写清文件位置、触发条件和预期行为，交回原会话：`DEVKIT_TASK=T-01 DEVKIT_RESUME=<会话ID> bash "${CLAUDE_PLUGIN_ROOT}/scripts/worker.sh" implement`，heredoc 写返工意见；你复审最终版本。简单遗漏直接打回；根因涉及跨模块行为或方案假设的，当即重审方案，按需提高档位。连续两次同一失败先重查假设和方案。
    - 执行者交回与方案冲突的仓库事实时，在既定目标内调整方案、重新派工；只有产品取舍或新增授权才找用户。
    - worker 失败时先检查退出信息与当前改动再决定续派，不把部分改动当完成。
-   - 每次审完记录结论：`agent-worker --verdict T-01 通过|返工 "一句话"`，多切片任务同步运行 `worker.sh ledger done|rework T-01 ...`；若同一切片返工 ≥2 次或发现未记载的仓库陷阱，按 `taste-loop.md` §4（Compound Codify）在收尾提议沉淀 1 行规则。
+   - 每次审完记录结论：`agent-worker --verdict T-01 通过|返工 "一句话"`，多切片任务同步运行 `worker.sh ledger done T-01 --executor <who> --model <档位/模型> --note ...`（或 `rework`），将耗时落入 `task-metrics.jsonl` 供 `worker.sh ledger stats` 按任务类型考核 P50/P90 与一次通过率；若同一切片返工 ≥2 次或发现未记载陷阱，按 `taste-loop.md` §4 在收尾提议沉淀 1 行规则。
 6. **完成前实证验收（Verification Before Completion）**：
    - **证据铁律**：严禁凭记忆或推断宣称「测试通过 / 构建正常」；必须在最终代码版本上核对真实命令输出与退出码，并验证至少一个关键边界条件，未覆盖条件单列。
    - 交付前的代码审查：项目适配节写了审查命令的照跑；另跑一次 `agent-worker --review <工作树> [基线分支]` 获取独立意见，逐条核实后采纳。

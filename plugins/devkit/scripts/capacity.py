@@ -684,6 +684,33 @@ def run(action, command):
     command = bounded_command(command) if action == "verify" else command
     cmd_label = label(action, command)
 
+    def record_task_span(started_wall, queue_wait, code):
+        task_id = (env.get("DEVKIT_TASK") or "").strip()
+        if not task_id:
+            return
+        try:
+            import importlib.util
+            ledger_file = Path(__file__).with_name("ledger.py")
+            if not ledger_file.exists():
+                return
+            spec = importlib.util.spec_from_file_location("devkit_ledger", ledger_file)
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            mod.record_span(
+                cwd=Path.cwd(),
+                task_id=task_id,
+                phase=action,
+                started_ts=started_wall,
+                ended_ts=time.time(),
+                queue_sec=queue_wait,
+                exit_code=code,
+                is_resume=bool((env.get("DEVKIT_RESUME") or "").strip()),
+                executor=(env.get("DEVKIT_EXECUTOR") or "").strip(),
+                model=(env.get("DEVKIT_MODEL") or env.get("DEVKIT_AGY_MODEL") or "").strip(),
+            )
+        except Exception:
+            pass
+
     def verify_result(start, before, code):
         write_json(proof_path(root), {"command": cmd_label, "before": before, "after": revision(),
                    "exit": code, "duration": time.monotonic() - start, "ended": time.time()})
@@ -695,9 +722,10 @@ def run(action, command):
             for path in [*root.glob("slot-*.json"), *root.glob("full-*.json"), *root.glob("remote-*.json")]:
                 parent = read_json(path)
                 if parent.get("id") == env["DEVKIT_ACTIVE_JOB"] and pid_alive(parent.get("owner", 0)):
-                    start, before = time.monotonic(), revision()
+                    start, started_wall, before = time.monotonic(), time.time(), revision()
                     code = subprocess.run(resolve(command), env=env).returncode
                     verify_result(start, before, code)
+                    record_task_span(started_wall, 0.0, code)
                     return code
             time.sleep(0.025)
         print("当前调用不在活动任务内；请由外层会话在任务结束后验收。", file=sys.stderr)
@@ -771,10 +799,13 @@ def run(action, command):
         env["DEVKIT_ACTIVE_JOB"] = job["id"]
         try:
             start = time.monotonic()
+            started_wall = job.get("started") or time.time()
+            queue_wait = max(0.0, started_wall - (job.get("queued") or started_wall))
             before = revision() if action == "verify" else None
             code = execute(command, env, slot_path.with_suffix(".json"), job, lane_kind=job_lane)
             if action == "verify":
                 verify_result(start, before, code)
+            record_task_span(started_wall, queue_wait, code)
             return code
         finally:
             write_json(slot_path.with_suffix(".json"), {})

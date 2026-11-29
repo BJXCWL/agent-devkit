@@ -71,4 +71,4 @@
   ```bash
   agent-worker --task <任务号> --handover <交接单路径> <工作树>
   ```
-- **抗上下文腐烂（Fresh-Context / Ralph 切片循环）**：多任务大需求通过 `bash "${CLAUDE_PLUGIN_ROOT}/scripts/worker.sh" ledger`（状态真源 + 项目内 `.devkit/tasks.md` 镜像，已自动加入 `.git/info/exclude`）维护跨会话进度。每验收完 ≥2 个切片或上下文变重时，运行 `worker.sh ledger capsule` 生成 **≤25 行续做胶囊** 并提示用户执行 `/clear`；新会话仅需读取 `.devkit/tasks.md` 或胶囊（<500 tokens）即可零腐烂接手下一片。
+- **抗上下文腐烂与耗时考核（Fresh-Context 切片账本 + Duration Telemetry）**：多任务大需求通过 `bash "${CLAUDE_PLUGIN_ROOT}/scripts/worker.sh" ledger`（状态真源 + 项目内 `.devkit/tasks.md` 镜像，已自动加入 `.git/info/exclude`）维护跨会话进度。带 `DEVKIT_TASK=T-xx` 派工时，`capacity.py` 自动记录每轮**纯执行耗时、等名额排队耗时与返工损耗**；`ledger done` 结账后追加至 `~/.local/state/claude-devkit/task-metrics.jsonl`，随时用 `worker.sh ledger stats [--all-repos]` 按任务类型（`backend`/`frontend`/`uiux`/`bugfix`/`test` 等）考核 **P50/P90 完成时间、一次通过率（FPY）与提速建议**。每验收完 ≥2 个切片时运行 `worker.sh ledger capsule` 生成 **≤25 行续做胶囊** 并提示 `/clear`。

@@ -1,27 +1,32 @@
-"""Anti-Context-Rot Task Ledger for claude-devkit (Fresh-Context / Ralph Loop).
+"""Anti-Context-Rot Task Ledger & Duration Telemetry for claude-devkit.
 
-Maintains a cross-worktree, cross-`/clear` state machine with dual persistence:
+Maintains a cross-worktree, cross-`/clear` state machine with dual persistence AND
+per-task timing telemetry for benchmarking & optimizing completion times of similar tasks:
   1. Canonical locked JSON state in `${XDG_STATE_HOME:-~/.local/state}/claude-devkit/ledgers/<repo-hash>.json`
   2. Human-readable live mirror at `<worktree>/.devkit/tasks.md`, automatically added to
-     `git rev-parse --git-path info/exclude` so `git status`, `.gitignore`, and read-only
-     workspace fingerprints remain 100% clean.
+     `git rev-parse --git-path info/exclude` so `git status` and read-only fingerprints stay clean.
+  3. Cross-feature persistent benchmark log at `${XDG_STATE_HOME:-~/.local/state}/claude-devkit/task-metrics.jsonl`
+     for P50/P90 duration, First-Pass Yield (FPY), queue wait, and rework overhead analysis by task kind.
 
 CLI (invoked via `bash worker.sh ledger ...`):
   ledger init "<goal>" [--spec <path>] [--plan <path>] [--reset]
-  ledger add <id> "<title>" [--files "<paths>"] [--verify "<cmd>"] [--deps "T-01"] [--parallel]
-  ledger start <id> [--worktree "<path>"] [--session "<sid>"]
+  ledger add <id> "<title>" [--kind <kind>] [--files "<paths>"] [--verify "<cmd>"] [--deps "T-01"] [--parallel]
+  ledger start <id> [--kind <kind>] [--worktree "<path>"] [--session "<sid>"]
   ledger rework <id> "<reason>" [--session "<sid>"]
-  ledger done <id> [--session "<sid>"] [--verdict "通过"] [--note "<summary/fact>"]
+  ledger done <id> [--session "<sid>"] [--verdict "通过"] [--executor <who>] [--model <m>] [--note "<summary>"]
   ledger fact "<repo invariant or pitfall>"
+  ledger stats [--kind <kind>] [--all-repos] [--json]
   ledger capsule
-  ledger status
+  ledger status [--quiet-empty]
   ledger clear
 """
 import argparse
 import contextlib
 import hashlib
 import json
+import math
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -30,14 +35,25 @@ from pathlib import Path
 
 MAX_CAPSULE_LINES = 25
 CODIFY_REWORK_THRESHOLD = 2
+VALID_KINDS = ("backend", "frontend", "uiux", "bugfix", "test", "refactor", "arch", "config")
+
+
+def devkit_state_dir() -> Path:
+    xdg = os.environ.get("XDG_STATE_HOME")
+    base = Path(xdg) if xdg else Path.home() / ".local" / "state"
+    d = base / "claude-devkit"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
 
 
 def state_root() -> Path:
-    xdg = os.environ.get("XDG_STATE_HOME")
-    base = Path(xdg) if xdg else Path.home() / ".local" / "state"
-    d = base / "claude-devkit" / "ledgers"
+    d = devkit_state_dir() / "ledgers"
     d.mkdir(parents=True, exist_ok=True)
     return d
+
+
+def metrics_log_path() -> Path:
+    return devkit_state_dir() / "task-metrics.jsonl"
 
 
 def git_info(cwd: Path):
@@ -85,10 +101,14 @@ def ensure_git_exclude(wt: Path) -> None:
         pass
 
 
-def ledger_path(common_dir: Path) -> Path:
+def repo_key(common_dir: Path) -> str:
     norm = str(common_dir).replace("\\", "/").lower()
     h = hashlib.sha256(norm.encode("utf-8")).hexdigest()[:12]
-    return state_root() / f"{common_dir.parent.name}-{h}.json"
+    return f"{common_dir.parent.name}-{h}"
+
+
+def ledger_path(common_dir: Path) -> Path:
+    return state_root() / f"{repo_key(common_dir)}.json"
 
 
 @contextlib.contextmanager
@@ -140,8 +160,105 @@ def save_json(path: Path, data: dict) -> None:
     os.unlink(tmp.name)
 
 
-def now_str() -> str:
-    return time.strftime("%Y-%m-%d %H:%M")
+def now_ts() -> float:
+    override = os.environ.get("DEVKIT_NOW_TS")
+    if override:
+        try:
+            return float(override)
+        except ValueError:
+            pass
+    return time.time()
+
+
+def now_str(ts: float | None = None) -> str:
+    return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(ts if ts is not None else now_ts()))
+
+
+def fmt_duration(seconds: float | None) -> str:
+    if seconds is None or seconds < 0:
+        return "-"
+    s = int(round(seconds))
+    if s < 60:
+        return f"{s}s"
+    m, sec = divmod(s, 60)
+    if m < 60:
+        return f"{m}m{sec:02d}s" if sec else f"{m}m"
+    h, m = divmod(m, 60)
+    return f"{h}h{m:02d}m"
+
+
+def infer_kind(title: str = "", files: str = "", explicit: str = "") -> str:
+    """Classify task slice into a standard category for cohort benchmarking."""
+    if explicit and explicit.strip().lower() in VALID_KINDS:
+        return explicit.strip().lower()
+    text = f"{title} {files}".lower()
+    if re.search(r"bug|修复|报错|异常|回归|死锁|偶现|crash|fix\b", text):
+        return "bugfix"
+    if re.search(r"uiux|原型|视觉|配色|样式|暗色|动画|figma|响应式", text):
+        return "uiux"
+    if re.search(r"\.(?:vue|tsx|jsx|css|scss|less)\b|前端|页面|组件|抽屉|弹窗|表格列", text):
+        return "frontend"
+    if re.search(r"playwright|e2e|单测|单元测试|集成测试|test_|_test\.|\.spec\.|\.test\.", text):
+        return "test"
+    if re.search(r"重构|refactor|解耦|瘦身|清理", text):
+        return "refactor"
+    if re.search(r"架构|adr|契约设计|schema设计|方案", text):
+        return "arch"
+    if re.search(r"\.(?:md|json|ya?ml|toml|ini|env)\b|配置|文档|readme", text) and not re.search(
+        r"\.(?:py|java|go|rs|ts|js|c|cpp)\b", text
+    ):
+        return "config"
+    return "backend"
+
+
+def task_timing_summary(t: dict, current_ts: float | None = None) -> dict:
+    """Compute unified timing metrics (wall_sec, exec_sec, queue_sec, rework_sec, verify_sec)."""
+    now = current_ts if current_ts is not None else now_ts()
+    started = t.get("started_ts")
+    ended = t.get("ended_ts")
+    exec_sec = round(float(t.get("exec_sec") or 0.0), 1)
+    queue_sec = round(float(t.get("queue_sec") or 0.0), 1)
+    rework_sec = round(float(t.get("rework_sec") or 0.0), 1)
+    verify_sec = round(float(t.get("verify_sec") or 0.0), 1)
+
+    if started and ended and ended >= started:
+        wall_sec = round(ended - started, 1)
+    elif started and t.get("status") == "in_progress" and now >= started:
+        wall_sec = round(now - started, 1)
+    elif exec_sec > 0 or queue_sec > 0:
+        wall_sec = round(exec_sec + queue_sec + verify_sec, 1)
+    else:
+        wall_sec = None
+
+    # If manual start->done was used without worker.sh span hooks, treat wall_sec as exec_sec baseline
+    if exec_sec == 0.0 and wall_sec is not None and t.get("status") == "done":
+        exec_sec = wall_sec
+
+    return {
+        "wall_sec": wall_sec,
+        "exec_sec": exec_sec,
+        "queue_sec": queue_sec,
+        "rework_sec": rework_sec,
+        "verify_sec": verify_sec,
+    }
+
+
+def fmt_task_timing_cell(t: dict, current_ts: float | None = None) -> str:
+    m = task_timing_summary(t, current_ts)
+    if m["wall_sec"] is None:
+        return "-"
+    prefix = "已跑 " if t.get("status") == "in_progress" else ""
+    main = f"{prefix}{fmt_duration(m['wall_sec'])}"
+    details = []
+    if m["exec_sec"] > 0 and abs((m["wall_sec"] or 0) - m["exec_sec"]) >= 2:
+        details.append(f"执行 {fmt_duration(m['exec_sec'])}")
+    if m["queue_sec"] >= 1:
+        details.append(f"排队 {fmt_duration(m['queue_sec'])}")
+    if m["rework_sec"] >= 1:
+        details.append(f"返工 {fmt_duration(m['rework_sec'])}")
+    if details:
+        main += f" <br><sub>({' · '.join(details)})</sub>"
+    return main
 
 
 def ready_tasks(data: dict) -> list:
@@ -168,8 +285,11 @@ def build_capsule(data: dict, wt: Path) -> str:
     ready = ready_tasks(data)
     codify_hits = [t for t in tasks if t.get("reworks", 0) >= CODIFY_REWORK_THRESHOLD]
 
+    total_wall = sum((task_timing_summary(t)["wall_sec"] or 0.0) for t in done)
+    timing_tag = f" · 累计耗时 {fmt_duration(total_wall)}" if total_wall > 0 else ""
+
     lines = [
-        f"# Fresh-Context 续做胶囊（已完成 {len(done)}/{len(tasks)} 切片）",
+        f"# Fresh-Context 续做胶囊（已完成 {len(done)}/{len(tasks)} 切片{timing_tag}）",
         f"- 目标：{data.get('goal') or '未填写'}",
     ]
     anchors = []
@@ -181,26 +301,30 @@ def build_capsule(data: dict, wt: Path) -> str:
     lines.append("- 契约锚点：" + " · ".join(anchors))
 
     if done:
-        recent_done = "，".join(f"{t['id']}({t['title'][:18]})" for t in done[-4:])
+        recent_done = "，".join(
+            f"{t['id']}({t['title'][:14]}·{fmt_duration(task_timing_summary(t)['wall_sec'])})" for t in done[-4:]
+        )
         lines.append(f"- 已验收切片：{recent_done}" + (f" 等共 {len(done)} 项" if len(done) > 4 else ""))
 
     if running:
         lines.append("## 进行中切片")
         for t in running[:2]:
             sid = f" · 会话 `{t['session']}`" if t.get("session") else ""
-            lines.append(f"- `{t['id']}` {t['title']}{sid}")
+            dur = fmt_duration(task_timing_summary(t)["wall_sec"])
+            lines.append(f"- `{t['id']}` [{t.get('kind', 'backend')}] {t['title']}（已跑 {dur}）{sid}")
 
     lines.append("## 下一批待派切片")
     if ready:
         for t in ready[:4]:
             ptag = " [P并行]" if t.get("parallel") else ""
+            ktag = f"[{t.get('kind', 'backend')}]"
             files = f" | 边界: {t['files']}" if t.get("files") else ""
             vfy = f" | 验证: `{t['verify']}`" if t.get("verify") else ""
-            lines.append(f"- `{t['id']}`{ptag} {t['title']}{files}{vfy}")
+            lines.append(f"- `{t['id']}` {ktag}{ptag} {t['title']}{files}{vfy}")
         if len(ready) > 4:
             lines.append(f"- ……另有 {len(ready) - 4} 个就绪切片（详见 `.devkit/tasks.md`）")
     elif len(done) == len(tasks) and tasks:
-        lines.append("- 全部切片已验收完成，可执行集成验证与收尾沉淀。")
+        lines.append("- 全部切片已验收完成，可执行 `worker.sh ledger stats` 查看同类任务耗时考核。")
     else:
         lines.append("- 暂无无阻塞就绪切片，请检查 `.devkit/tasks.md` 依赖关系。")
 
@@ -214,19 +338,20 @@ def build_capsule(data: dict, wt: Path) -> str:
         ids = ", ".join(f"{t['id']}(返工{t['reworks']}次)" for t in codify_hits[:3])
         lines.append(f"## 复利沉淀提醒（Compound Codify）：{ids} 曾多次返工，收尾请评估回写 1 行规则至 CLAUDE.md 或 Taste。")
 
-    # Hard cap to MAX_CAPSULE_LINES
     if len(lines) > MAX_CAPSULE_LINES:
         lines = lines[: MAX_CAPSULE_LINES - 1] + ["（更多详情见 `.devkit/tasks.md`）"]
     return "\n".join(lines)
 
 
 def render_markdown(data: dict, wt: Path) -> str:
-    """Render readable `.devkit/tasks.md` inside the target project."""
+    """Render readable `.devkit/tasks.md` inside the target project with full timing breakdown."""
     status_icon = {"done": "✅ done", "in_progress": "🔄 running", "pending": "⏳ pending"}
+    now = now_ts()
+    tasks = data.get("tasks", [])
     parts = [
         f"# Devkit 任务切片看板：{data.get('goal') or wt.name}",
         "",
-        f"> 更新于 `{data.get('updated_at', now_str())}` · 本目录已自动加入 `.git/info/exclude`（不污染 `git status` 与提交历史）",
+        f"> 更新于 `{data.get('updated_at', now_str(now))}` · 本目录已自动加入 `.git/info/exclude`（不污染 `git status` 与提交历史）",
         "",
     ]
     if data.get("spec") or data.get("plan"):
@@ -237,23 +362,44 @@ def render_markdown(data: dict, wt: Path) -> str:
             parts.append(f"- **Plan / ADR**: `{data['plan']}`")
         parts.append("")
 
+    # Feature-level timing overview
+    done_tasks = [t for t in tasks if t.get("status") == "done"]
+    if done_tasks:
+        sum_wall = sum((task_timing_summary(t, now)["wall_sec"] or 0.0) for t in done_tasks)
+        sum_exec = sum(task_timing_summary(t, now)["exec_sec"] for t in done_tasks)
+        sum_queue = sum(task_timing_summary(t, now)["queue_sec"] for t in done_tasks)
+        sum_rw = sum(task_timing_summary(t, now)["rework_sec"] for t in done_tasks)
+        fpy = round(100 * sum(1 for t in done_tasks if t.get("reworks", 0) == 0) / len(done_tasks))
+        rw_pct = round(100 * sum_rw / max(1.0, sum_exec)) if sum_exec > 0 else 0
+        parts.append(
+            f"**耗时概览（已完成 {len(done_tasks)}/{len(tasks)} 项）**：累计总耗时 `{fmt_duration(sum_wall)}` · "
+            f"纯执行 `{fmt_duration(sum_exec)}` · 排队等待 `{fmt_duration(sum_queue)}` · "
+            f"返工损耗 `{fmt_duration(sum_rw)}`（{rw_pct}%） · 一次通过率 `{fpy}%`"
+        )
+        parts.append("")
+
     parts.append("## 原子切片列表")
     parts.append("")
-    parts.append("| ID | 状态 | 并行 | 依赖 | 返工 | 会话 ID | 目标与文件边界 | 验证命令 |")
-    parts.append("| :--- | :--- | :---: | :--- | :---: | :--- | :--- | :--- |")
-    for t in data.get("tasks", []):
+    parts.append("| ID | 类型 | 状态 | 并行 | 依赖 | 返工 | 耗时（总计 / 拆解） | 执行者/会话 | 目标与文件边界 | 验证命令 |")
+    parts.append("| :--- | :---: | :--- | :---: | :--- | :---: | :--- | :--- | :--- | :--- |")
+    for t in tasks:
         st = status_icon.get(t.get("status", "pending"), t.get("status", "pending"))
+        kind = f"`{t.get('kind') or infer_kind(t.get('title', ''), t.get('files', ''))}`"
         par = "`[P]`" if t.get("parallel") else "-"
         deps = ", ".join(t.get("deps") or []) or "-"
         rw = str(t.get("reworks", 0))
-        sid = f"`{t['session']}`" if t.get("session") else "-"
+        dur_cell = fmt_task_timing_cell(t, now)
+        who_parts = [x for x in (t.get("executor"), t.get("model"), t.get("session")) if x]
+        sid = f"`{' / '.join(who_parts[:2])}`" if who_parts else "-"
         goal_cell = t.get("title", "")
         if t.get("files"):
             goal_cell += f" <br><sub>`{t['files']}`</sub>"
         if t.get("note"):
             goal_cell += f" <br><sub>结论：{t['note']}</sub>"
         vfy = f"`{t['verify']}`" if t.get("verify") else "-"
-        parts.append(f"| `{t['id']}` | {st} | {par} | {deps} | {rw} | {sid} | {goal_cell} | {vfy} |")
+        parts.append(
+            f"| `{t['id']}` | {kind} | {st} | {par} | {deps} | {rw} | {dur_cell} | {sid} | {goal_cell} | {vfy} |"
+        )
     parts.append("")
 
     if data.get("facts"):
@@ -286,9 +432,255 @@ def find_or_create_task(data: dict, tid: str) -> dict:
     for t in tasks:
         if t["id"] == tid:
             return t
-    item = {"id": tid, "title": tid, "status": "pending", "reworks": 0, "deps": [], "parallel": False}
+    item = {
+        "id": tid,
+        "title": tid,
+        "kind": "backend",
+        "status": "pending",
+        "reworks": 0,
+        "deps": [],
+        "parallel": False,
+        "created_ts": now_ts(),
+        "exec_sec": 0.0,
+        "queue_sec": 0.0,
+        "rework_sec": 0.0,
+        "verify_sec": 0.0,
+    }
     tasks.append(item)
     return item
+
+
+def record_span(
+    cwd: Path,
+    task_id: str,
+    phase: str,
+    started_ts: float,
+    ended_ts: float,
+    queue_sec: float = 0.0,
+    exit_code: int = 0,
+    is_resume: bool = False,
+    executor: str = "",
+    model: str = "",
+) -> None:
+    """Called automatically by capacity.py whenever DEVKIT_TASK=<id> finishes an execution span."""
+    if not task_id:
+        return
+    wt, common = git_info(cwd)
+    jpath = ledger_path(common)
+    lock = jpath.with_suffix(".lock")
+    elapsed = max(0.0, round(ended_ts - started_ts, 1))
+    q_sec = max(0.0, round(queue_sec, 1))
+
+    with file_lock(lock):
+        data = load_json(jpath)
+        if not data:
+            data = {"repo": str(wt), "goal": wt.name, "spec": "", "plan": "", "tasks": [], "facts": []}
+        t = find_or_create_task(data, task_id)
+        if not t.get("started_ts") or started_ts - q_sec < t["started_ts"]:
+            t["started_ts"] = round(started_ts - q_sec, 2)
+            t["started_at"] = now_str(t["started_ts"])
+        if t.get("status") == "pending":
+            t["status"] = "in_progress"
+
+        t["queue_sec"] = round(float(t.get("queue_sec") or 0.0) + q_sec, 1)
+        if phase == "verify":
+            t["verify_sec"] = round(float(t.get("verify_sec") or 0.0) + elapsed, 1)
+        else:
+            t["exec_sec"] = round(float(t.get("exec_sec") or 0.0) + elapsed, 1)
+            if is_resume or int(t.get("reworks", 0)) > 0:
+                t["rework_sec"] = round(float(t.get("rework_sec") or 0.0) + elapsed, 1)
+
+        if executor and executor != "auto":
+            t["executor"] = executor
+        if model:
+            t["model"] = model
+
+        spans = t.setdefault("spans", [])
+        spans.append(
+            {
+                "phase": phase,
+                "started_at": now_str(started_ts),
+                "elapsed_sec": elapsed,
+                "queue_sec": q_sec,
+                "exit_code": exit_code,
+                "resume": bool(is_resume),
+                "executor": executor or "",
+                "model": model or "",
+            }
+        )
+        data["updated_at"] = now_str(ended_ts)
+        save_json(jpath, data)
+        sync_markdown_mirror(data, wt)
+
+
+def append_completed_metric(common_dir: Path, wt: Path, data: dict, t: dict) -> None:
+    """Persist completed task metrics to append-only JSONL for cross-feature benchmarking."""
+    m = task_timing_summary(t)
+    record = {
+        "repo_key": repo_key(common_dir),
+        "repo": wt.name,
+        "goal": data.get("goal", ""),
+        "task_id": t["id"],
+        "title": t.get("title", ""),
+        "kind": t.get("kind") or infer_kind(t.get("title", ""), t.get("files", "")),
+        "parallel": bool(t.get("parallel")),
+        "reworks": int(t.get("reworks", 0)),
+        "verdict": t.get("verdict", "通过"),
+        "executor": t.get("executor") or "auto",
+        "model": t.get("model") or "default",
+        "started_ts": t.get("started_ts"),
+        "ended_ts": t.get("ended_ts"),
+        "completed_at": now_str(t.get("ended_ts")),
+        **m,
+    }
+    log_file = metrics_log_path()
+    with file_lock(log_file.with_suffix(".lock")):
+        with open(log_file, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+
+
+def percentile(sorted_vals: list[float], pct: float) -> float:
+    if not sorted_vals:
+        return 0.0
+    if len(sorted_vals) == 1:
+        return sorted_vals[0]
+    idx = (len(sorted_vals) - 1) * (pct / 100.0)
+    lo = int(math.floor(idx))
+    hi = int(math.ceil(idx))
+    if lo == hi:
+        return sorted_vals[lo]
+    return sorted_vals[lo] + (sorted_vals[hi] - sorted_vals[lo]) * (idx - lo)
+
+
+def load_benchmark_records(common_dir: Path, current_data: dict, all_repos: bool = False, kind_filter: str = "") -> list:
+    rk = repo_key(common_dir)
+    records = []
+    seen_keys = set()
+    log_file = metrics_log_path()
+    if log_file.exists():
+        for ln in log_file.read_text(encoding="utf-8", errors="replace").splitlines():
+            ln = ln.strip()
+            if not ln:
+                continue
+            try:
+                rec = json.loads(ln)
+            except ValueError:
+                continue
+            if not all_repos and rec.get("repo_key") != rk:
+                continue
+            if kind_filter and rec.get("kind") != kind_filter:
+                continue
+            dedup = (rec.get("repo_key"), rec.get("goal"), rec.get("task_id"), rec.get("ended_ts"))
+            seen_keys.add(dedup)
+            records.append(rec)
+
+    # Also include completed tasks from active ledger if not yet in seen_keys
+    for t in current_data.get("tasks", []):
+        if t.get("status") != "done":
+            continue
+        k = t.get("kind") or infer_kind(t.get("title", ""), t.get("files", ""))
+        if kind_filter and k != kind_filter:
+            continue
+        dedup = (rk, current_data.get("goal", ""), t["id"], t.get("ended_ts"))
+        if dedup not in seen_keys:
+            m = task_timing_summary(t)
+            records.append(
+                {
+                    "repo_key": rk,
+                    "repo": common_dir.parent.name,
+                    "goal": current_data.get("goal", ""),
+                    "task_id": t["id"],
+                    "title": t.get("title", ""),
+                    "kind": k,
+                    "reworks": int(t.get("reworks", 0)),
+                    "executor": t.get("executor") or "auto",
+                    "model": t.get("model") or "default",
+                    **m,
+                }
+            )
+    return records
+
+
+def render_stats_report(records: list, all_repos: bool = False, as_json: bool = False) -> str:
+    if not records:
+        return json.dumps({"count": 0, "by_kind": {}}, ensure_ascii=False) if as_json else "暂无已完成任务的耗时考核记录。"
+
+    by_kind: dict[str, list] = {}
+    by_exec: dict[str, list] = {}
+    for r in records:
+        by_kind.setdefault(r.get("kind") or "backend", []).append(r)
+        ek = f"{r.get('executor') or 'auto'}/{r.get('model') or 'default'}"
+        by_exec.setdefault(ek, []).append(r)
+
+    summary_kinds = {}
+    recommendations = []
+
+    for k, items in sorted(by_kind.items(), key=lambda kv: (-len(kv[1]), kv[0])):
+        walls = sorted(float(x["wall_sec"]) for x in items if x.get("wall_sec") is not None)
+        execs = sorted(float(x.get("exec_sec") or 0.0) for x in items)
+        avg_q = sum(float(x.get("queue_sec") or 0.0) for x in items) / len(items)
+        sum_exec = sum(execs)
+        sum_rw = sum(float(x.get("rework_sec") or 0.0) for x in items)
+        fpy = round(100 * sum(1 for x in items if int(x.get("reworks", 0)) == 0) / len(items))
+        rw_share = round(100 * sum_rw / max(1.0, sum_exec)) if sum_exec > 0 else 0
+        p50_wall = round(percentile(walls, 50), 1) if walls else 0.0
+        p90_wall = round(percentile(walls, 90), 1) if walls else 0.0
+        p50_exec = round(percentile(execs, 50), 1) if execs else 0.0
+
+        summary_kinds[k] = {
+            "count": len(items),
+            "p50_wall_sec": p50_wall,
+            "p90_wall_sec": p90_wall,
+            "p50_exec_sec": p50_exec,
+            "avg_queue_sec": round(avg_q, 1),
+            "first_pass_yield_pct": fpy,
+            "rework_time_share_pct": rw_share,
+        }
+
+        if fpy < 70 or rw_share >= 30:
+            recommendations.append(
+                f"- **`{k}` 类返工损耗偏高**（一次通过率 {fpy}%，返工占执行时长 {rw_share}%）：建议派工前先跑 `evidence` 锁死入口行号，并将高频返工原因沉淀至 `CLAUDE.md`。"
+            )
+        if avg_q >= 30 and p50_wall > 0 and (avg_q / max(1.0, p50_wall)) >= 0.2:
+            recommendations.append(
+                f"- **`{k}` 类本机排队等待偏高**（平均等名额 {fmt_duration(avg_q)}）：建议多用远程通道并行，或跑 `worker.sh clean --apply` 释放宿主机内存。"
+            )
+        if fpy >= 90 and len(items) >= 2 and p50_exec >= 180:
+            recommendations.append(
+                f"- **`{k}` 类一次通过率稳定（{fpy}%）但单次执行偏慢（P50 {fmt_duration(p50_exec)}）**：常规小修可切 `DEVKIT_MODEL=quick` 或进一步拆细 `[P]` 并行切片提速。"
+            )
+
+    if as_json:
+        return json.dumps(
+            {"scope": "all_repos" if all_repos else "current_repo", "count": len(records), "by_kind": summary_kinds, "recommendations": recommendations},
+            ensure_ascii=False,
+            indent=2,
+        )
+
+    scope_label = "跨仓库全量" if all_repos else "当前仓库"
+    lines = [
+        f"# 同类任务完成时间考核与优化报告（{scope_label} · 共 {len(records)} 项已完成切片）",
+        "",
+        "## 1. 按任务类型（Kind）耗时基准",
+        "| 任务类型 | 样本数 | P50 总耗时 | P90 长尾耗时 | P50 纯执行 | 平均排队 | 一次通过率 (FPY) | 返工耗时占比 |",
+        "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
+    ]
+    for k, s in summary_kinds.items():
+        lines.append(
+            f"| `{k}` | {s['count']} | {fmt_duration(s['p50_wall_sec'])} | {fmt_duration(s['p90_wall_sec'])} | "
+            f"{fmt_duration(s['p50_exec_sec'])} | {fmt_duration(s['avg_queue_sec'])} | "
+            f"{s['first_pass_yield_pct']}% | {s['rework_time_share_pct']}% |"
+        )
+
+    lines.extend(["", "## 2. 按执行者 / 档位效率对比", "| 执行者 / 档位 | 样本数 | P50 纯执行 | 一次通过率 (FPY) |", "| :--- | :---: | :---: | :---: |"])
+    for ek, items in sorted(by_exec.items(), key=lambda kv: (-len(kv[1]), kv[0])):
+        execs = sorted(float(x.get("exec_sec") or 0.0) for x in items)
+        fpy = round(100 * sum(1 for x in items if int(x.get("reworks", 0)) == 0) / len(items))
+        lines.append(f"| `{ek}` | {len(items)} | {fmt_duration(percentile(execs, 50))} | {fpy}% |")
+
+    if recommendations:
+        lines.extend(["", "## 3. 瓶颈诊断与提速建议", *recommendations])
+    return "\n".join(lines)
 
 
 def main() -> None:
@@ -310,6 +702,7 @@ def main() -> None:
     p_add = sub.add_parser("add")
     p_add.add_argument("id")
     p_add.add_argument("title")
+    p_add.add_argument("--kind", default="")
     p_add.add_argument("--files", default="")
     p_add.add_argument("--verify", default="")
     p_add.add_argument("--deps", default="")
@@ -317,6 +710,7 @@ def main() -> None:
 
     p_start = sub.add_parser("start")
     p_start.add_argument("id")
+    p_start.add_argument("--kind", default="")
     p_start.add_argument("--worktree", default="")
     p_start.add_argument("--session", default="")
 
@@ -329,10 +723,17 @@ def main() -> None:
     p_done.add_argument("id")
     p_done.add_argument("--session", default="")
     p_done.add_argument("--verdict", default="通过")
+    p_done.add_argument("--executor", default="")
+    p_done.add_argument("--model", default="")
     p_done.add_argument("--note", default="")
 
     p_fact = sub.add_parser("fact")
     p_fact.add_argument("text")
+
+    p_stats = sub.add_parser("stats")
+    p_stats.add_argument("--kind", default="")
+    p_stats.add_argument("--all-repos", action="store_true")
+    p_stats.add_argument("--json", action="store_true")
 
     sub.add_parser("capsule")
     p_st = sub.add_parser("status")
@@ -343,6 +744,7 @@ def main() -> None:
     wt, common = git_info(Path.cwd())
     jpath = ledger_path(common)
     lock = jpath.with_suffix(".lock")
+    ts = now_ts()
 
     with file_lock(lock):
         data = load_json(jpath)
@@ -353,7 +755,12 @@ def main() -> None:
             mirror = wt / ".devkit" / "tasks.md"
             if mirror.exists():
                 mirror.unlink()
-            print("已清空当前仓库的任务切片账本与 .devkit/tasks.md。")
+            print("已清空当前仓库的活动任务切片账本与 .devkit/tasks.md（历史耗时考核指标仍保留在 task-metrics.jsonl）。")
+            return
+
+        if args.cmd == "stats":
+            recs = load_benchmark_records(common, data, all_repos=args.all_repos, kind_filter=args.kind.strip().lower())
+            print(render_stats_report(recs, all_repos=args.all_repos, as_json=args.json))
             return
 
         if args.cmd == "status":
@@ -362,12 +769,14 @@ def main() -> None:
                     print("任务切片账本: 空（无进行中多切片计划）")
                 return
             tasks = data.get("tasks", [])
-            done_n = sum(1 for t in tasks if t.get("status") == "done")
+            done_tasks = [t for t in tasks if t.get("status") == "done"]
             run_n = sum(1 for t in tasks if t.get("status") == "in_progress")
             rdy = [t["id"] + ("[P]" if t.get("parallel") else "") for t in ready_tasks(data)]
             codify = [t["id"] for t in tasks if t.get("reworks", 0) >= CODIFY_REWORK_THRESHOLD]
+            sum_wall = sum((task_timing_summary(t, ts)["wall_sec"] or 0.0) for t in done_tasks)
+            dur_str = f" · 已完成累计 {fmt_duration(sum_wall)}" if sum_wall > 0 else ""
             print(
-                f"任务切片账本: 「{data.get('goal', '')}」 已完成 {done_n}/{len(tasks)} · 进行中 {run_n}"
+                f"任务切片账本: 「{data.get('goal', '')}」 已完成 {len(done_tasks)}/{len(tasks)}{dur_str} · 进行中 {run_n}"
                 + (f" · 就绪待派 {', '.join(rdy[:5])}" if rdy else "")
                 + (f" · 复利候选 {', '.join(codify)}" if codify else "")
                 + f" · 镜像 {(wt / '.devkit' / 'tasks.md').as_posix()}"
@@ -380,21 +789,29 @@ def main() -> None:
 
         if args.cmd == "init":
             if args.reset or not data:
-                data = {"repo": str(wt), "goal": args.goal, "spec": args.spec, "plan": args.plan, "tasks": [], "facts": []}
+                data = {
+                    "repo": str(wt),
+                    "goal": args.goal,
+                    "spec": args.spec,
+                    "plan": args.plan,
+                    "created_ts": ts,
+                    "tasks": [],
+                    "facts": [],
+                }
             else:
                 data["goal"] = args.goal
                 if args.spec:
                     data["spec"] = args.spec
                 if args.plan:
                     data["plan"] = args.plan
-            data["updated_at"] = now_str()
+            data["updated_at"] = now_str(ts)
             save_json(jpath, data)
             md = sync_markdown_mirror(data, wt)
             print(f"已初始化任务账本：{args.goal}（镜像：{md}）")
             return
 
         if not data:
-            data = {"repo": str(wt), "goal": wt.name, "spec": "", "plan": "", "tasks": [], "facts": []}
+            data = {"repo": str(wt), "goal": wt.name, "spec": "", "plan": "", "created_ts": ts, "tasks": [], "facts": []}
 
         if args.cmd == "add":
             t = find_or_create_task(data, args.id)
@@ -407,32 +824,46 @@ def main() -> None:
                 t["deps"] = [x.strip() for x in args.deps.split(",") if x.strip()]
             if args.parallel:
                 t["parallel"] = True
-            data["updated_at"] = now_str()
+            if args.kind or not t.get("kind_explicit"):
+                t["kind"] = infer_kind(t.get("title", ""), t.get("files", ""), args.kind)
+                if args.kind:
+                    t["kind_explicit"] = True
+            data["updated_at"] = now_str(ts)
             save_json(jpath, data)
             md = sync_markdown_mirror(data, wt)
-            print(f"已登记切片 {args.id}：{args.title}（镜像：{md}）")
+            print(f"已登记切片 {args.id} [{t['kind']}]：{args.title}（镜像：{md}）")
 
         elif args.cmd == "start":
             t = find_or_create_task(data, args.id)
             t["status"] = "in_progress"
+            if not t.get("started_ts"):
+                t["started_ts"] = ts
+                t["started_at"] = now_str(ts)
+            if args.kind:
+                t["kind"] = infer_kind(t.get("title", ""), t.get("files", ""), args.kind)
+            elif not t.get("kind"):
+                t["kind"] = infer_kind(t.get("title", ""), t.get("files", ""))
             if args.worktree:
                 t["worktree"] = args.worktree
             if args.session:
                 t["session"] = args.session
-            data["updated_at"] = now_str()
+            data["updated_at"] = now_str(ts)
             save_json(jpath, data)
             sync_markdown_mirror(data, wt)
-            print(f"切片 {args.id} 已标记为进行中。")
+            print(f"切片 {args.id} [{t['kind']}] 已开始计时（{t['started_at']}）。")
 
         elif args.cmd == "rework":
             t = find_or_create_task(data, args.id)
             t["reworks"] = int(t.get("reworks", 0)) + 1
             t["status"] = "in_progress"
+            if not t.get("started_ts"):
+                t["started_ts"] = ts
+                t["started_at"] = now_str(ts)
             if args.session:
                 t["session"] = args.session
             history = t.setdefault("rework_notes", [])
-            history.append(f"{now_str()}: {args.reason}")
-            data["updated_at"] = now_str()
+            history.append(f"{now_str(ts)}: {args.reason}")
+            data["updated_at"] = now_str(ts)
             save_json(jpath, data)
             sync_markdown_mirror(data, wt)
             msg = f"切片 {args.id} 记第 {t['reworks']} 次返工：{args.reason}"
@@ -442,27 +873,44 @@ def main() -> None:
 
         elif args.cmd == "done":
             t = find_or_create_task(data, args.id)
+            if not t.get("started_ts"):
+                t["started_ts"] = t.get("created_ts") or ts
+                t["started_at"] = now_str(t["started_ts"])
+            t["ended_ts"] = ts
+            t["ended_at"] = now_str(ts)
             t["status"] = "done"
             t["verdict"] = args.verdict
+            t["kind"] = infer_kind(t.get("title", ""), t.get("files", ""), t.get("kind", ""))
             if args.session:
                 t["session"] = args.session
+            if args.executor:
+                t["executor"] = args.executor
+            if args.model:
+                t["model"] = args.model
             if args.note:
                 t["note"] = args.note
-            data["updated_at"] = now_str()
+            data["updated_at"] = now_str(ts)
             save_json(jpath, data)
             sync_markdown_mirror(data, wt)
+            append_completed_metric(common, wt, data, t)
+
+            m = task_timing_summary(t, ts)
             done_n = sum(1 for x in data["tasks"] if x.get("status") == "done")
             total_n = len(data["tasks"])
             extra = ""
             if done_n < total_n and done_n >= 2:
                 extra = " 建议运行 `worker.sh ledger capsule` 后提示用户 `/clear` 开启零腐烂新会话续做下一片。"
-            print(f"切片 {args.id} 已结账（{done_n}/{total_n} 完成）。{extra}")
+            print(
+                f"切片 {args.id} [{t['kind']}] 已结账（总耗时 {fmt_duration(m['wall_sec'])} · "
+                f"执行 {fmt_duration(m['exec_sec'])} · 排队 {fmt_duration(m['queue_sec'])} · "
+                f"返工 {fmt_duration(m['rework_sec'])} | 进度 {done_n}/{total_n}）。{extra}"
+            )
 
         elif args.cmd == "fact":
             facts = data.setdefault("facts", [])
             if args.text not in facts:
                 facts.append(args.text)
-            data["updated_at"] = now_str()
+            data["updated_at"] = now_str(ts)
             save_json(jpath, data)
             sync_markdown_mirror(data, wt)
             print(f"已记录关键仓库事实：{args.text}")

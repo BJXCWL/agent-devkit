@@ -175,17 +175,18 @@ def test_ledger_worktree_and_git_exclude() -> None:
 
         env = dict(os.environ, XDG_STATE_HOME=str(state), DEVKIT_SAMPLE='{"source":"fixture","cpu":10,"memory":20}')
 
-        def w(cwd: Path, *args: str) -> str:
+        def w(cwd: Path, *args: str, **extra_env: str) -> str:
             r = subprocess.run(
                 [BASH, str(WORKER_SH), *args],
-                cwd=cwd, env=env, capture_output=True, text=True, encoding="utf-8", check=True,
+                cwd=cwd, env={**env, **extra_env}, capture_output=True, text=True, encoding="utf-8", check=True,
             )
             return r.stdout.strip()
 
-        w(repo, "ledger", "init", "采购批量导出与异步回执", "--spec", "docs/spec.md", "--plan", "docs/plan.md")
-        w(repo, "ledger", "add", "T-01", "新增导出任务表与接口契约", "--files", "src/export/*", "--verify", "pytest -q")
-        w(repo, "ledger", "add", "T-02", "实现异步导出 Worker", "--deps", "T-01", "--parallel", "--verify", "pytest tests/test_worker.py")
-        w(repo, "ledger", "add", "T-03", "前端进度抽屉与下载重试", "--deps", "T-01", "--parallel", "--verify", "pnpm test")
+        t0 = 1700000000
+        w(repo, "ledger", "init", "采购批量导出与异步回执", "--spec", "docs/spec.md", "--plan", "docs/plan.md", DEVKIT_NOW_TS=str(t0))
+        w(repo, "ledger", "add", "T-01", "新增导出任务表与接口契约", "--files", "src/export/service.py", "--verify", "pytest -q", DEVKIT_NOW_TS=str(t0))
+        w(repo, "ledger", "add", "T-02", "实现异步导出 Worker", "--deps", "T-01", "--parallel", "--verify", "pytest tests/test_worker.py", DEVKIT_NOW_TS=str(t0))
+        w(repo, "ledger", "add", "T-03", "前端进度抽屉与下载重试", "--files", "src/views/ExportDrawer.vue", "--deps", "T-01", "--parallel", "--verify", "pnpm test", DEVKIT_NOW_TS=str(t0))
 
         # `.devkit/tasks.md` must exist AND be 100% invisible to git status & ls-files --exclude-standard
         assert (repo / ".devkit" / "tasks.md").exists()
@@ -197,30 +198,65 @@ def test_ledger_worktree_and_git_exclude() -> None:
             ).strip()
             assert st == "" and untracked == "", f"Git 工作区被污染: status={st!r} untracked={untracked!r}"
 
+        # Simulate automatic execution spans recorded by capacity.py -> ledger.record_span
+        import importlib.util
+        ledger_spec = importlib.util.spec_from_file_location("devkit_ledger_test", PLUGIN / "scripts" / "ledger.py")
+        ledger_mod = importlib.util.module_from_spec(ledger_spec)
+        os.environ["XDG_STATE_HOME"] = str(state)
+        try:
+            ledger_spec.loader.exec_module(ledger_mod)
+            # Initial run: 40s queue wait + 180s active execution
+            ledger_mod.record_span(wt, "T-01", "implement", started_ts=t0 + 40, ended_ts=t0 + 220,
+                                   queue_sec=40.0, exit_code=0, is_resume=False, executor="codex", model="default")
+        finally:
+            os.environ.pop("XDG_STATE_HOME", None)
+
         # Linked worktree shares the exact same ledger via git-common-dir!
-        rw1 = w(wt, "ledger", "rework", "T-01", "空查询条件未限制最大行数")
+        rw1 = w(wt, "ledger", "rework", "T-01", "空查询条件未限制最大行数", DEVKIT_NOW_TS=str(t0 + 230))
         assert "Compound Codify" not in rw1
-        rw2 = w(wt, "ledger", "rework", "T-01", "分页游标在并发写入时重行")
+        rw2 = w(wt, "ledger", "rework", "T-01", "分页游标在并发写入时重行", DEVKIT_NOW_TS=str(t0 + 300))
         assert "Compound Codify 候选" in rw2, rw2
 
-        w(wt, "ledger", "fact", "大表导出必须走只读副本连接池 readonly_ds")
-        done_out = w(wt, "ledger", "done", "T-01", "--session", "codex-sess-1", "--note", "契约与游标测试通过")
-        assert "1/3 完成" in done_out
+        os.environ["XDG_STATE_HOME"] = str(state)
+        try:
+            # Rework span: 150s resume execution
+            ledger_mod.record_span(wt, "T-01", "implement", started_ts=t0 + 305, ended_ts=t0 + 455,
+                                   queue_sec=5.0, exit_code=0, is_resume=True, executor="codex", model="default")
+        finally:
+            os.environ.pop("XDG_STATE_HOME", None)
+
+        w(wt, "ledger", "fact", "大表导出必须走只读副本连接池 readonly_ds", DEVKIT_NOW_TS=str(t0 + 460))
+        done_out = w(wt, "ledger", "done", "T-01", "--session", "codex-sess-1", "--executor", "codex",
+                     "--model", "default", "--note", "契约与游标测试通过", DEVKIT_NOW_TS=str(t0 + 480))
+        assert "1/3" in done_out and "8m" in done_out and "返工 2m30s" in done_out, done_out
         assert (wt / ".devkit" / "tasks.md").exists()
+        md_content = (wt / ".devkit" / "tasks.md").read_text(encoding="utf-8")
+        assert "耗时概览" in md_content and "`frontend`" in md_content and "返工 2m30s" in md_content, md_content
 
         # Verify git cleanliness in linked worktree AFTER `.devkit/tasks.md` was written there too
         st_wt = subprocess.check_output(["git", "-C", str(wt), "status", "--porcelain", "-uall"], text=True).strip()
         assert st_wt == "", f"Worktree 被污染: {st_wt!r}"
 
-        cap = w(wt, "ledger", "capsule")
+        cap = w(wt, "ledger", "capsule", DEVKIT_NOW_TS=str(t0 + 485))
         cap_lines = cap.splitlines()
         assert len(cap_lines) <= 25, f"续做胶囊超过 25 行 ({len(cap_lines)}): \n{cap}"
-        assert "T-02" in cap and "T-03" in cap and "[P并行]" in cap, cap
+        assert "T-02" in cap and "T-03" in cap and "[P并行]" in cap and "累计耗时 8m" in cap, cap
         assert "readonly_ds" in cap and "Compound Codify" in cap, cap
 
         # `worker.sh status` includes active ledger line without breaking exit 0
-        full_status = w(wt, "status")
-        assert "任务切片账本:" in full_status and "1/3" in full_status, full_status
+        full_status = w(wt, "status", DEVKIT_NOW_TS=str(t0 + 485))
+        assert "任务切片账本:" in full_status and "1/3" in full_status and "8m" in full_status, full_status
+
+        # Benchmark stats & optimization diagnosis survive `ledger clear` via task-metrics.jsonl!
+        stats_md = w(wt, "ledger", "stats")
+        assert "`backend`" in stats_md and "8m" in stats_md and "返工损耗偏高" in stats_md, stats_md
+        stats_json = json.loads(w(wt, "ledger", "stats", "--json"))
+        bk = stats_json["by_kind"]["backend"]
+        assert bk["count"] == 1 and bk["p50_wall_sec"] == 480.0 and bk["first_pass_yield_pct"] == 0, bk
+
+        w(wt, "ledger", "clear")
+        stats_after_clear = json.loads(w(wt, "ledger", "stats", "--json"))
+        assert stats_after_clear["count"] == 1, "ledger clear 后历史耗时指标应保留在 task-metrics.jsonl"
 
 
 def test_public_hygiene_gate() -> None:

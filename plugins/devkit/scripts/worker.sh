@@ -140,7 +140,7 @@ case "$action" in
     [[ -n $PY ]] || die '找不到 python。' 127
     exec "$PY" "$runner" verify "$@" ;;
   implement|evidence) ;;
-  *) die '用法: bash worker.sh doctor | status | ledger <init|add|start|rework|done|fact|capsule|status|clear> ... | clean [--apply] | brief <plan|prototype|demo> ... | verify 命令 [参数] | implement | evidence（派工单经标准输入传入）' ;;
+  *) die '用法: bash worker.sh doctor | status | ledger <init|add|start|rework|done|fact|stats|capsule|status|clear> ... | clean [--apply] | brief <plan|prototype|demo> ... | verify 命令 [参数] | implement | evidence（派工单经标准输入传入）' ;;
 esac
 [[ -n $PY ]] || die '找不到 python。' 127
 need git
