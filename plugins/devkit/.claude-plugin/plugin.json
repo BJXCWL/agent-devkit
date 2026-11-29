@@ -1,6 +1,6 @@
 {
   "name": "devkit",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "以 Claude Code 为中枢，编排 GPT / Gemini 多模型协作的 SDLC 全生命周期研发套件：覆盖需求调研、架构设计、前端 UI/UX、开发实现、系统化 Debug、全层测试（编译/单测/自动化浏览器 E2E）与多维度独立审查，底层统一接入跨会话动态名额池与多模型按额度路由。",
   "author": {
     "name": "BJXCWL"

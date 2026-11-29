@@ -1,9 +1,9 @@
 ---
 name: review
-description: 多维度独立代码审查——在没有自带审查规定的项目里，开发交付前或用户要求审查当前工作区改动、某个提交或分支时，自动调用本技能：按规格符合度、正确性与静默失败、类型安全性能、测试质量、可维护性五轴审查真实 diff，采用置信度 ≥80 降噪门槛过滤误报，结合 agent-worker --review 获取独立意见。项目 CLAUDE.md 已规定审查方式（如已指定 /code-review 与 agent-worker --review 流程）时不调用。不需要用户输入 /devkit:review。
+description: 多维度独立代码审查——开发交付前或用户要求审查当前工作区改动、某个提交或分支时，自动调用本技能：按规格符合度、正确性与静默失败、类型安全性能、测试质量、可维护性五轴审查真实 diff，采用置信度 ≥80 降噪门槛过滤误报，结合 agent-worker --review 获取独立意见；项目 CLAUDE.md 的「devkit 适配」节写明的审查命令与档位一并跑。不需要用户输入 /devkit:review。
 argument-hint: "[目标提交、分支或验收条件]"
 ---
-审查目标为 $ARGUMENTS（自动触发时为本次开发的改动）。项目自带审查规则优先。默认审查当前工作区的暂存、未暂存变更和任务相关新增文件；若指定提交或分支，先解析目标并核对比较基线。
+审查目标为 $ARGUMENTS（自动触发时为本次开发的改动）。先读项目 `CLAUDE.md` 的「devkit 适配」节（格式见 `${CLAUDE_PLUGIN_ROOT}/references/project-adapter.md`）：节里写的审查命令、档位和机检照跑，结论与本技能五轴合并输出；节里没写的按本技能默认做。默认审查当前工作区的暂存、未暂存变更和任务相关新增文件；若指定提交或分支，先解析目标并核对比较基线。
 
 本技能融合 **Multi-Axis Isolated Review（多轴分维审查）**、**Silent Failure Hunter（静默失败猎手）** 与 **Confidence Scoring ≥ 80 高信噪比过滤**，且**全程只读，保持工作区原有改动**。详细评分标尺与静默失败核查表见同目录 [review-rubric.md](references/review-rubric.md)。
 
@@ -28,5 +28,5 @@ argument-hint: "[目标提交、分支或验收条件]"
    - 每条问题必须附带：`文件:行号`、置信度、触发条件、实际行为、期望行为与最小修复方向；无阻塞问题时明确给出「通过 / 有条件通过」结论与测试证据摘要。
 
 ## 多会话运行
-需要补跑验证测试时使用 `bash "${CLAUDE_PLUGIN_ROOT}/scripts/worker.sh" verify <命令> [参数...]`，与其他会话共用执行名额；项目规定了验证脚本（如 `.ai/verify.ps1`）时直接运行。返回 `75` 表示等待超时，用 `/devkit:status` 查看名额，不紧密重试。
+需要补跑验证测试时使用 `bash "${CLAUDE_PLUGIN_ROOT}/scripts/worker.sh" verify <命令> [参数...]`，与其他会话共用执行名额；项目适配节写了验证命令时用它（`worker.sh verify` 遇到 `verify.ps1` 也会直跑不套名额）。返回 `75` 表示等待超时，用 `/devkit:status` 查看名额，不紧密重试。
 复用 `/devkit:status` 中本目录最近验证前，须确认工作树、代码版本、命令、依赖与环境完全匹配且退出码为 `0`；无法确认就补跑。

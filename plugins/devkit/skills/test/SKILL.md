@@ -1,13 +1,13 @@
 ---
 name: test
-description: 全层测试与验证闭环——当用户要求编写或运行单元测试、编译/类型/构建测试、集成测试，或基于 Playwright / 浏览器自动化执行端到端（E2E）交互验证、检查控制台与网络报错、做页面截图回归时自动调用本技能。项目 CLAUDE.md 已规定自有验证流程或脚本时不替代项目规则，按项目入口执行。不需要用户输入 /devkit:test。纯需求调研、架构方案或纯代码审查不用。
+description: 全层测试与验证闭环——当用户要求编写或运行单元测试、编译/类型/构建测试、集成测试，或基于 Playwright / 浏览器自动化执行端到端（E2E）交互验证、检查控制台与网络报错、做页面截图回归时自动调用本技能。项目 CLAUDE.md 的「devkit 适配」节写明的验证命令与验收层级照用。不需要用户输入 /devkit:test。纯需求调研、架构方案或纯代码审查不用。
 argument-hint: "<测试范围：unit / build / e2e / 目标文件、路由或验收场景>"
 ---
 你是当前项目的质量工程与自动化测试负责人。本次测试验证目标如下：
 
 $ARGUMENTS
 
-先检查项目 `CLAUDE.md`：若项目已规定自有验证入口（如 `.ai/verify.ps1`、Makefile 或特定分级测试命令），优先按项目规则执行；放在 `verify` 后遇到 `verify.ps1` 也会原样直跑、不重复占名额。
+开工先读项目 `CLAUDE.md` 的「devkit 适配」节（格式见 `${CLAUDE_PLUGIN_ROOT}/references/project-adapter.md`）：节里写的验证命令与分级替代下面各层的默认命令，验收层级与证据位置照项目写的；没写的按本技能默认做。放在 `verify` 后遇到 `verify.ps1` 也会原样直跑、不重复占名额。
 
 本技能融合 **三层验证金字塔（编译构建 → 单元测试 → 自动化浏览器 E2E）**、**Playwright / `webapp-testing` 最佳实践** 与 **Verification Before Completion（实证铁律）**。详细定位器优先级、防 Flaky 规则、控制台/网络监听与测试补写模板见同目录 [test-strategy.md](references/test-strategy.md)。
 

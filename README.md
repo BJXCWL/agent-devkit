@@ -12,7 +12,7 @@ Claude DevKit 将 **Claude Code × GPT（Codex）× Gemini** 的多模型协同�
 [![Claude Code Plugin](https://img.shields.io/badge/Claude%20Code-Plugin-6366f1?style=flat-square)](https://code.claude.com)
 [![Multi-Model](https://img.shields.io/badge/Multi--Model-Claude%20%C3%97%20GPT%20%C3%97%20Gemini-8b5cf6?style=flat-square)](#设计理念与多模型协作)
 [![SDLC Suite](https://img.shields.io/badge/SDLC-7%20Skills%20%2B%202%20Commands-0ea5e9?style=flat-square)](#全生命周期技能矩阵)
-[![Version](https://img.shields.io/badge/Version-0.5.0-10b981?style=flat-square)](plugins/devkit/.claude-plugin/plugin.json)
+[![Version](https://img.shields.io/badge/Version-0.6.0-10b981?style=flat-square)](plugins/devkit/.claude-plugin/plugin.json)
 [![License: MIT](https://img.shields.io/badge/License-MIT-f59e0b?style=flat-square)](LICENSE)
 
 [设计理念](#设计理念与多模型协作) · [为什么用它](#为什么需要-claude-devkit) · [SDLC 全流程](#软件开发生命周期sdlc全流程) · [技能矩阵](#全生命周期技能矩阵) · [快速安装](#快速安装) · [动态名额池](#底层执行引擎) · [离线测试](#离线测试)
@@ -54,13 +54,17 @@ Claude DevKit 将 **Claude Code × GPT（Codex）× Gemini** 的多模型协同�
 | **修 Bug 靠猜、越修越乱** | 看一眼报错就打补丁，反复试错污染上下文还引入回归 | **系统化调试铁律**：`debug` 强制先写失败复现测试、验证根因再最小修复，连续两次未定位即触发假设熔断 |
 | **多会话并发打满本机** | 多个 Claude 会话同时跑编译/单测/Agent，CPU 内存飙满或额度中断丢进度 | **动态执行名额池 + 多模型交接**：`capacity.py` 实时采样系统负载动态放行并回收子进程树；`agent-worker` 按额度自动切换并生成 `handover.md` |
 
-> **尊重项目自有规范**：所有技能启动前均先检查目标仓库的 `CLAUDE.md`。若项目已定义自有开发、审查流程或验证脚本（如 `.ai/verify.ps1`），插件自动退让并优先遵守项目规则。
+> **项目适配而不是让路**：流程由套件统一负责，项目只在自己的 `CLAUDE.md` 里写一节「devkit 适配」，填各环节的命令、审核门和产物位置（验证脚本、审查档位、合并验收、汇报格式等）。技能跑到对应环节就按项目写的执行，没写的用套件默认做法。格式见 [`plugins/devkit/references/project-adapter.md`](plugins/devkit/references/project-adapter.md)。
 
 ---
 
 ## 软件开发生命周期（SDLC）全流程
 
-![Claude DevKit SDLC 全流程架构](docs/assets/sdlc-workflow.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/sdlc-workflow-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/sdlc-workflow-light.png">
+  <img alt="Claude DevKit 多模型 SDLC 全生命周期工程架构" src="docs/assets/sdlc-workflow-light.png">
+</picture>
 
 ---
 
@@ -259,7 +263,8 @@ claude-devkit/
 │   └── marketplace.json              # Claude Code 插件市场清单
 ├── docs/
 │   └── assets/
-│       └── sdlc-workflow.png         # SDLC 全流程架构图
+│       ├── sdlc-workflow-light.png   # SDLC 全流程工程架构图（浅色主题）
+│       └── sdlc-workflow-dark.png    # SDLC 全流程工程架构图（暗色主题）
 ├── plugins/
 │   └── devkit/
 │       ├── .claude-plugin/
