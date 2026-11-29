@@ -114,6 +114,10 @@ case "$action" in
   status)
     [[ -n $PY ]] || die '找不到 python。' 127
     exec "$PY" "$runner" status ;;
+  clean)
+    shift
+    [[ -n $PY ]] || die '找不到 python。' 127
+    exec "$PY" "$runner" clean "$@" ;;
   verify)
     shift
     [[ "$#" -gt 0 ]] || die 'verify 后需要一个一次性验证命令及其参数。'
@@ -122,7 +126,7 @@ case "$action" in
     [[ -n $PY ]] || die '找不到 python。' 127
     exec "$PY" "$runner" verify "$@" ;;
   implement|evidence) ;;
-  *) die '用法: bash worker.sh doctor | status | verify 命令 [参数] | implement | evidence（派工单经标准输入传入）' ;;
+  *) die '用法: bash worker.sh doctor | status | clean [--apply] | verify 命令 [参数] | implement | evidence（派工单经标准输入传入）' ;;
 esac
 [[ -n $PY ]] || die '找不到 python。' 127
 need git

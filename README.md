@@ -236,7 +236,8 @@ claude plugin uninstall devkit@claude-devkit
 | :--- | :--- |
 | **三通道异构隔离** | **`remote`（远程派工/查证）** 与 **`normal`（本地定向编译/单测）**、**`full`（全量测试/E2E）** 彻底隔离：远程 API 调用几乎不占本地 CPU/RAM，使用独立高并发池（默认 `max(4, hw_cap × 2)`）与 `2s` 短缓冲，不再被本地构建或 85% 内存挡死 |
 | **前台零卡顿降优** | 本地 `verify` 编译/测试默认以 `BELOW_NORMAL` 后台优先级运行（`DEVKIT_PRIORITY` 可调）：机器空闲仍吃满多核全速编译，前台 IDE / 终端 / 浏览器随时零卡顿抢占 |
-| **防换页雪崩保护** | 除 CPU/内存百分比外，实时检查剩余可用物理内存 `avail_gb`（定向 ≥ `1.5/2.5 GB`、全量 ≥ `3.0 GB`），并为 Node 自动注入默认 `--max-old-space-size=3072`（全量 `4096`，保留用户显式配置），杜绝磁盘换页卡死 |
+| **防换页雪崩 & 常驻内存护栏** | 实时检查剩余可用物理内存 `avail_gb`（定向 ≥ `1.5/2.5 GB`、全量 ≥ `3.0 GB`）；自动为 Node 设 `--max-old-space-size=3072`、为 Maven/Gradle 设 `-Xmx2048m` 并关闭常驻 Gradle Daemon（防短测遗留 2GB 守护进程）；可用内存 < `4 GB` 时 `/devkit:status` 自动提示 Top 5 内存占用进程，配合 `worker.sh clean [--apply]` 清理过期状态 |
+| **多 Worktree 自动共享构建缓存** | 经 `git rev-parse --git-common-dir` 识别同一主仓库，自动跨 worktree 共享 `CARGO_TARGET_DIR`、`GOCACHE`、`CCACHE`/`SCCACHE`、`uv`/`pip`/`ruff`、`npm`/`yarn` 缓存（默认开启，`DEVKIT_SHARED_CACHE=0` 可关，不覆盖用户显式配置） |
 | **弹性配核（Elastic Budget）** | 不再把单会话编译锁死单核：当前独占本地构建时自动分配 `2–4` 核全速编译；检测到多会话并发构建时自动收缩为 `1` 核，兼顾单任务速度与多会话吞吐 |
 | **自学习并发上限** | 并发 `N` 个本地构建导致过载时自动下调学习上限至 `N`；在上限处长期空闲（CPU < 50% 且内存 < 65%）时逐步回升至硬件上限 |
 | **嵌套验证复用 & 进程树回收** | 活动任务内部触发 `verify` 时通过 `DEVKIT_ACTIVE_JOB` 防死锁复用；子进程组托管确保任务结束或中断时自动回收整棵派生进程树 |
@@ -281,6 +282,8 @@ claude plugin uninstall devkit@claude-devkit
 | `DEVKIT_PRIORITY` | `below_normal` | 本地构建/测试进程优先级：`below_normal`（不卡前台）/ `idle` / `normal` |
 | `DEVKIT_MIN_AVAIL_GB` | `1.5` / `2.5` / `3.0` | 本地构建启动所需的最低剩余可用物理内存（GB），防止磁盘换页卡死 |
 | `DEVKIT_NODE_MEM_MB` | `3072`（全量 `4096`） | 未配置 `NODE_OPTIONS` 时自动注入的 `--max-old-space-size` 上限（MB） |
+| `DEVKIT_JVM_MEM_MB` | `2048`（全量 `3072`） | 未配置 `-Xmx` 时自动注入 `MAVEN_OPTS`/`GRADLE_OPTS` 的堆上限（MB），Gradle 默认禁常驻守护进程 |
+| `DEVKIT_SHARED_CACHE` | `1`（开启） | 自动跨 Git worktree 共享多进程安全构建与包缓存；设 `0` 可关闭 |
 | `DEVKIT_RAMP_SECONDS` | `15`（远程 `2`） | 新任务启动后的负载观察缓冲时长（秒） |
 | `DEVKIT_WAIT_SECONDS` | `120` | 等待执行名额的最大超时时长（秒） |
 | `DEVKIT_TASK` | — | 传递给 `agent-worker` 的任务号（如 `T-01`） |

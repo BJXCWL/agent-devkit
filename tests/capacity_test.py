@@ -341,6 +341,51 @@ class CapacityTest(unittest.TestCase):
         self.assertIn("--max-old-space-size=6144", out2)
         self.assertNotIn("3072", out2)
 
+    def test_shared_cache_across_linked_worktrees(self):
+        main_repo = self.root / "main-repo"
+        main_repo.mkdir()
+        subprocess.run(["git", "init", "-q"], cwd=main_repo, check=True)
+        subprocess.run(["git", "-c", "user.name=fixture", "-c", "user.email=test@example.org",
+                        "commit", "-q", "--allow-empty", "-m", "init"], cwd=main_repo, check=True)
+        wt = self.root / "wt-feat"
+        subprocess.run(["git", "worktree", "add", "-q", "-b", "feat", str(wt)], cwd=main_repo, check=True)
+        cache_home = self.root / "xdg-cache"
+        env_main = {"XDG_CACHE_HOME": str(cache_home)}
+        env_wt = {"XDG_CACHE_HOME": str(cache_home)}
+        c1 = capacity.shared_cache_env(env_main, cwd=main_repo)
+        c2 = capacity.shared_cache_env(env_wt, cwd=wt)
+        self.assertIsNotNone(c1)
+        self.assertEqual(c1, c2)
+        self.assertEqual(env_main["CARGO_TARGET_DIR"], env_wt["CARGO_TARGET_DIR"])
+        self.assertEqual(env_main["GOCACHE"], env_wt["GOCACHE"])
+        # Respect explicit user override and opt-out
+        env_override = {"XDG_CACHE_HOME": str(cache_home), "CARGO_TARGET_DIR": "custom-dir"}
+        capacity.shared_cache_env(env_override, cwd=wt)
+        self.assertEqual(env_override["CARGO_TARGET_DIR"], "custom-dir")
+        env_off = {"XDG_CACHE_HOME": str(cache_home), "DEVKIT_SHARED_CACHE": "0"}
+        self.assertIsNone(capacity.shared_cache_env(env_off, cwd=wt))
+        self.assertNotIn("CARGO_TARGET_DIR", env_off)
+
+    def test_jvm_memory_caps_and_gradle_no_daemon(self):
+        env = {}
+        capacity.apply_memory_caps(env, full=False)
+        self.assertIn("-Xmx2048m", env["MAVEN_OPTS"])
+        self.assertIn("-Xmx2048m", env["GRADLE_OPTS"])
+        self.assertIn("-Dorg.gradle.daemon=false", env["GRADLE_OPTS"])
+        env_user = {"GRADLE_OPTS": "-Xmx4096m -Dorg.gradle.daemon=true"}
+        capacity.apply_memory_caps(env_user, full=False)
+        self.assertEqual(env_user["GRADLE_OPTS"], "-Xmx4096m -Dorg.gradle.daemon=true")
+
+    def test_clean_dry_run_and_apply(self):
+        stale = self.state / "wait-dead.json"
+        stale.write_text(json.dumps({"owner": 999999, "queued": 1}), encoding="utf-8")
+        dry = subprocess.check_output(WORKER + ["clean"], env=self.env, cwd=self.root, encoding="utf-8", timeout=30)
+        self.assertIn("可清理过期状态/缓存文件", dry)
+        self.assertTrue(stale.exists())
+        applied = subprocess.check_output(WORKER + ["clean", "--apply"], env=self.env, cwd=self.root, encoding="utf-8", timeout=30)
+        self.assertIn("已清理过期状态/缓存文件", applied)
+        self.assertFalse(stale.exists())
+
 
 if __name__ == "__main__":
     unittest.main()

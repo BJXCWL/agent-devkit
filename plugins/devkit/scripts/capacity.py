@@ -31,6 +31,7 @@ CPUS_PER_SLOT, GB_PER_SLOT = 4, 6         # hardware ceiling: min(logical CPUs /
 COMFORT_CPU, COMFORT_MEMORY = 50, 65      # load this low at the learned ceiling lets it grow by one
 FULL_SLOTS = 1                            # full verifications queue in their own lane, one at a time
 REMOTE_RAMP_SECONDS = 2.0                 # remote calls don't spike local load; short ramp keeps multi-session snappy
+LOW_AVAIL_WARN_GB = 4.0                   # show top memory consumers in status when free RAM drops below this
 BELOW_NORMAL_PRIORITY_CLASS = 0x00004000
 IDLE_PRIORITY_CLASS = 0x00000040
 NORMAL_PRIORITY_CLASS = 0x00000020
@@ -183,6 +184,133 @@ def summary(data):
         avail = f"（可用 {data['avail_gb']} GB）" if "avail_gb" in data else ""
         return f"{data['source']} CPU {data['cpu']}%，内存 {data['memory']}%{avail}"
     return f"{data['source']} 主机指标不可用，使用单任务限流"
+
+
+# ---------- shared worktree build cache & resident memory guardrails ----------
+
+def git_common_dir(cwd=None):
+    """Return (common_dir, is_linked_worktree) or (None, False) if not in a git repo."""
+    try:
+        out = subprocess.run(
+            ["git", "--no-optional-locks", "rev-parse", "--git-common-dir", "--git-dir"],
+            cwd=cwd, capture_output=True, timeout=10, check=True, encoding="utf-8", errors="replace",
+        ).stdout.splitlines()
+        if len(out) >= 2:
+            base = Path(cwd or Path.cwd())
+            common = (base / out[0].strip()).resolve()
+            current = (base / out[1].strip()).resolve()
+            return common, common != current
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return None, False
+
+
+def shared_cache_env(env, cwd=None):
+    """Inject multi-process-safe shared build/package cache dirs per main git repo (across worktrees).
+    Never overwrites explicit user/project env vars. Disable with DEVKIT_SHARED_CACHE=0."""
+    if env.get("DEVKIT_SHARED_CACHE", "1").strip().lower() in ("0", "false", "no", "off"):
+        return None
+    cache_home = Path(env.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "claude-devkit"
+    common, _ = git_common_dir(cwd)
+    if common is None:
+        return None
+    repo_key = hashlib.sha256(os.fsencode(str(common).lower())).hexdigest()[:12]
+    repo_cache = cache_home / "repos" / repo_key
+    global_cache = cache_home / "shared"
+    try:
+        repo_cache.mkdir(parents=True, exist_ok=True)
+        global_cache.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        return None
+    # Per-repo build caches (safe for concurrent processes via internal locks)
+    env.setdefault("CARGO_TARGET_DIR", str(repo_cache / "cargo-target"))
+    env.setdefault("GOCACHE", str(repo_cache / "go-build"))
+    # Cross-repo shared compiler & package caches
+    env.setdefault("CCACHE_DIR", str(global_cache / "ccache"))
+    env.setdefault("SCCACHE_DIR", str(global_cache / "sccache"))
+    env.setdefault("UV_CACHE_DIR", str(global_cache / "uv"))
+    env.setdefault("PIP_CACHE_DIR", str(global_cache / "pip"))
+    env.setdefault("RUFF_CACHE_DIR", str(global_cache / "ruff"))
+    env.setdefault("npm_config_cache", str(global_cache / "npm"))
+    env.setdefault("YARN_CACHE_FOLDER", str(global_cache / "yarn"))
+    return repo_cache
+
+
+def apply_memory_caps(env, full=False):
+    """Set soft heap caps on Node and JVM tools and avoid lingering Gradle daemons unless user overrides."""
+    node_mem = env.get("DEVKIT_NODE_MEM_MB") or ("4096" if full else "3072")
+    node_opts = env.get("NODE_OPTIONS", "")
+    if "--max-old-space-size" not in node_opts and node_mem.isdigit():
+        env["NODE_OPTIONS"] = f"{node_opts} --max-old-space-size={node_mem}".strip()
+    jvm_mem = env.get("DEVKIT_JVM_MEM_MB") or ("3072" if full else "2048")
+    if jvm_mem.isdigit():
+        for var in ("MAVEN_OPTS", "GRADLE_OPTS"):
+            cur = env.get(var, "")
+            if "-Xmx" not in cur:
+                cur = f"{cur} -Xmx{jvm_mem}m -XX:+UseG1GC".strip()
+            if var == "GRADLE_OPTS" and "org.gradle.daemon" not in cur:
+                cur = f"{cur} -Dorg.gradle.daemon=false".strip()
+            env[var] = cur
+
+
+def top_memory_groups(limit=5):
+    """Aggregate resident memory (MB) by process name via lightweight tasklist (no PowerShell spawn)."""
+    try:
+        out = subprocess.run(
+            ["tasklist", "/FO", "CSV", "/NH"],
+            capture_output=True, timeout=8, check=True, encoding="mbcs", errors="replace",
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        return []
+    import csv
+    totals, counts = {}, {}
+    for row in csv.reader(out.splitlines()):
+        if len(row) < 5:
+            continue
+        name = row[0].removesuffix(".exe").removesuffix(".EXE")
+        kb_digits = "".join(ch for ch in row[4] if ch.isdigit())
+        if not kb_digits:
+            continue
+        mb = int(kb_digits) / 1024.0
+        totals[name] = totals.get(name, 0.0) + mb
+        counts[name] = counts.get(name, 0) + 1
+    ranked = sorted(totals.items(), key=lambda kv: kv[1], reverse=True)
+    return [(name, round(mb), counts[name]) for name, mb in ranked[:limit] if mb >= 100]
+
+
+def clean(root, apply=False):
+    """Inspect or clean stale devkit state files/locks and report top resident memory consumers."""
+    stale_files = []
+    for path in [*root.glob("wait-*.json"), *root.glob("slot-*.json"),
+                 *root.glob("full-*.json"), *root.glob("remote-*.json")]:
+        job = read_json(path)
+        if not job or not pid_alive(job.get("owner", 0)):
+            stale_files.append(path)
+    for cache_name in ("pressure.json", "agy-models.txt"):
+        p = root / cache_name
+        if p.exists():
+            stale_files.append(p)
+    if apply:
+        removed = 0
+        for p in stale_files:
+            try:
+                p.unlink(missing_ok=True)
+                removed += 1
+            except OSError:
+                pass
+        print(f"已清理过期状态/缓存文件：{removed} 个（状态目录 {root}）")
+    else:
+        print(f"可清理过期状态/缓存文件：{len(stale_files)} 个（加 --apply 执行清理）")
+    data = sample()
+    print("当前主机负载：" + summary(data))
+    groups = top_memory_groups(6)
+    if groups:
+        parts = [f"{name} {mb / 1024:.1f}GB({cnt})" if mb >= 1024 else f"{name} {mb}MB({cnt})"
+                 for name, mb, cnt in groups]
+        print("常驻内存 Top：" + " · ".join(parts))
+        if "avail_gb" in data and data["avail_gb"] < LOW_AVAIL_WARN_GB:
+            print("建议：剩余内存偏低，优先关闭闲置 dev server / 多余终端会话或浏览器标签，再跑全量编译测试。")
+    return 0
 
 
 # ---------- test-runner defaults ----------
@@ -484,6 +612,15 @@ def status(root):
     if proof:
         print(f"本目录最近验证 · {proof['command']} · 退出码 {proof['exit']} · {proof['duration']:.1f} 秒"
               f" · {proof['before']} → {proof['after']} · {time.strftime('%F %T', time.localtime(proof['ended']))}")
+    _, linked_wt = git_common_dir()
+    if linked_wt and os.environ.get("DEVKIT_SHARED_CACHE", "1") not in ("0", "false", "no", "off"):
+        print("Worktree 共享缓存 · 已启用（Cargo / Go / npm / uv / pip / ccache 跨 worktree 共享）")
+    if data and "avail_gb" in data and data["avail_gb"] < LOW_AVAIL_WARN_GB:
+        groups = top_memory_groups(5)
+        if groups:
+            parts = [f"{name} {mb / 1024:.1f}GB({cnt})" if mb >= 1024 else f"{name} {mb}MB({cnt})"
+                     for name, mb, cnt in groups]
+            print("内存紧张 Top · " + " · ".join(parts) + "（可用 worker.sh clean 排查）")
     return 0
 
 
@@ -542,6 +679,8 @@ def run(action, command):
     env = os.environ.copy()
     if action == "status":
         return status(root)
+    if action == "clean":
+        return clean(root, apply="--apply" in command)
     command = bounded_command(command) if action == "verify" else command
     cmd_label = label(action, command)
 
@@ -627,10 +766,8 @@ def run(action, command):
             jobs_str = str(elastic_jobs(active_local_others, full=full))
             for key in ("CMAKE_BUILD_PARALLEL_LEVEL", "CTEST_PARALLEL_LEVEL", "CARGO_BUILD_JOBS", "RAYON_NUM_THREADS"):
                 env.setdefault(key, jobs_str)
-            node_mem = os.environ.get("DEVKIT_NODE_MEM_MB") or ("4096" if full else "3072")
-            node_opts = env.get("NODE_OPTIONS", "")
-            if "--max-old-space-size" not in node_opts and node_mem.isdigit():
-                env["NODE_OPTIONS"] = f"{node_opts} --max-old-space-size={node_mem}".strip()
+            apply_memory_caps(env, full=full)
+            shared_cache_env(env)
         env["DEVKIT_ACTIVE_JOB"] = job["id"]
         try:
             start = time.monotonic()

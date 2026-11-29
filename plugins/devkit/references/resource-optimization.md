@@ -10,9 +10,9 @@
 | :--- | :--- | :--- |
 | **1. 远程派工与本地编译混抢名额** | `implement`/`evidence` 几乎只等网络 API，却和本地编译抢槽位并白等 15s 缓冲，或被 85% 内存红线挡死 | **三通道隔离**：`remote`（远程派工/查证，高并发 + 2s 缓冲，仅内存 ≥96% 暂缓）与 `normal`（定向构建/单测）、`full`（全量测试/E2E）彻底解耦 |
 | **2. 编译进程抢占前台 P-Core** | `tsc` / `vite` / `mvn` / `cargo` 以普通优先级跑满全部性能核，导致 IDE、终端、浏览器明显掉帧卡顿 | **后台优先级降级**：本地 `verify` 默认以 `BELOW_NORMAL` 优先级启动（`DEVKIT_PRIORITY` 可调）——机器空闲仍吃满多核，前台一有操作立刻礼让 |
-| **3. 可用内存不足触发换页雪崩** | 剩余可用物理内存 < 2 GB 时再起编译/浏览器 E2E，触发系统疯狂写虚拟内存（Pagefile Thrashing），整机卡死几十秒 | **剩余可用内存硬门槛 + Node 软限**：实时检测 `avail_gb`（定向 ≥1.5/2.5 GB、全量 ≥3.0 GB），并为 Node 默认注入 `--max-old-space-size=3072`（全量 `4096`，不覆盖用户显式配置） |
+| **3. 可用内存不足触发换页雪崩** | 剩余可用物理内存 < 2 GB 时再起编译/浏览器 E2E，触发系统疯狂写虚拟内存（Pagefile Thrashing），整机卡死几十秒 | **剩余可用内存硬门槛 + Node/JVM 软限 + 低内存诊断**：实时检测 `avail_gb`；为 Node 自动设 `--max-old-space-size=3072`、为 Maven/Gradle 自动设 `-Xmx2048m` 且关闭常驻 Gradle Daemon（`-Dorg.gradle.daemon=false`）；可用内存 < 4 GB 时 `/devkit:status` 自动列出常驻内存 Top 5 进程，并提供 `worker.sh clean [--apply]` 清理过期状态与排查 |
 | **4. 单会话被一刀切锁死单核** | 空闲独占机器时仍被强制 `CARGO_BUILD_JOBS=1` / `CMAKE_BUILD_PARALLEL_LEVEL=1`，单次编译慢 2–3 倍 | **弹性配核（Elastic Budget）**：当前无其他本地构建时给 `2–4` 核全速编译；检测到多会话并发构建时自动收缩为 `1` 核，兼顾单任务速度与多任务稳定性 |
-| **5. 重复冷编译与全量重跑** | 多 worktree 各自冷构建、或代码未变重复跑同一测试 | 配合 `/devkit:status` 验证指纹复用、优先定向单测，以及下文的跨 Worktree 共享缓存方案 |
+| **5. 多 Worktree 重复冷编译** | 每个 Git worktree 独立冷编依赖树、重复拉包，拖慢编译并吃双倍磁盘 | **自动跨 Worktree 共享构建缓存**：`capacity.py` 通过 `git rev-parse --git-common-dir` 自动将同一主仓库的多个 worktree 指向共享 `CARGO_TARGET_DIR`、`GOCACHE`、`CCACHE_DIR`/`SCCACHE_DIR`、`UV`/`PIP`/`RUFF` 与 `npm`/`yarn` 缓存（默认开启，`DEVKIT_SHARED_CACHE=0` 可关） |
 
 ---
 
@@ -26,6 +26,9 @@
 | `DEVKIT_PRIORITY` | `below_normal` | 本地构建/测试进程优先级：`below_normal`（推荐）/ `idle` / `normal` |
 | `DEVKIT_MIN_AVAIL_GB` | `1.5` / `2.5` / `3.0` | 本地构建启动所需的最低剩余可用物理内存（GB），防磁盘换页卡死 |
 | `DEVKIT_NODE_MEM_MB` | `3072`（全量 `4096`） | 未配置 `NODE_OPTIONS` 时自动附加的 `--max-old-space-size` 上限（MB） |
+| `DEVKIT_JVM_MEM_MB` | `2048`（全量 `3072`） | 未配置 `-Xmx` 时自动附加到 `MAVEN_OPTS` / `GRADLE_OPTS` 的堆上限（MB）；Gradle 默认附加 `-Dorg.gradle.daemon=false` 防常驻内存泄漏 |
+| `DEVKIT_SHARED_CACHE` | `1`（开启） | 设为 `0` 可关闭跨 Worktree 自动共享构建缓存注入 |
+| `XDG_CACHE_HOME` | `~/.cache` | 共享构建缓存根路径（位于 `claude-devkit/` 子目录） |
 
 ---
 
