@@ -15,7 +15,7 @@ entry, = catalog["plugins"]
 plugin = ROOT / entry["source"]
 assert entry["name"] == json.loads((plugin / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))["name"]
 SKILLS = ("discover", "architect", "uiux", "dev", "debug", "test", "review", "taste")
-pages = [plugin / "commands" / f"{n}.md" for n in ("doctor", "status")] + \
+pages = [plugin / "commands" / f"{n}.md" for n in ("doctor", "status", "adapt")] + \
         [plugin / "skills" / n / "SKILL.md" for n in SKILLS]
 for page in pages:
     command = page.read_text(encoding="utf-8")

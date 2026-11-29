@@ -11,11 +11,11 @@ Claude DevKit 将 **Claude Code × GPT（Codex）× Gemini** 的多模型协同�
 
 [![Claude Code Plugin](https://img.shields.io/badge/Claude%20Code-Plugin-6366f1?style=flat-square)](https://code.claude.com)
 [![Multi-Model](https://img.shields.io/badge/Multi--Model-Claude%20%C3%97%20GPT%20%C3%97%20Gemini-8b5cf6?style=flat-square)](#设计理念与多模型协作)
-[![SDLC Suite](https://img.shields.io/badge/SDLC-8%20Skills%20%2B%202%20Commands-0ea5e9?style=flat-square)](#全生命周期技能矩阵)
+[![SDLC Suite](https://img.shields.io/badge/SDLC-8%20Skills%20%2B%203%20Commands-0ea5e9?style=flat-square)](#全生命周期技能矩阵)
 [![Version](https://img.shields.io/badge/Version-0.6.0-10b981?style=flat-square)](plugins/devkit/.claude-plugin/plugin.json)
 [![License: MIT](https://img.shields.io/badge/License-MIT-f59e0b?style=flat-square)](LICENSE)
 
-[设计理念](#设计理念与多模型协作) · [省额交接](#省额协作薄中枢--厚执行) · [Taste 双向进化](#双向-taste-进化学习你--提升你) · [SDLC 全流程](#软件开发生命周期sdlc全流程) · [技能矩阵](#全生命周期技能矩阵) · [快速安装](#快速安装) · [离线测试](#离线测试)
+[设计理念](#设计理念与多模型协作) · [省额交接](#省额协作薄中枢--厚执行) · [规则融合与 Taste 进化](#自有规则融合与双向-taste-进化) · [SDLC 全流程](#软件开发生命周期sdlc全流程) · [技能矩阵](#全生命周期技能矩阵) · [快速安装](#快速安装) · [离线测试](#离线测试)
 
 </div>
 
@@ -58,13 +58,24 @@ Claude DevKit 内置了 [handoff-protocol.md](plugins/devkit/references/handoff-
 
 ---
 
-## 双向 Taste 进化：学习你 × 提升你
+## 自有规则融合与双向 Taste 进化
 
-业界最佳实践给出的是**高工程下限**，而每个人的产品审美、代码品味与取舍直觉（**Taste**）是独一无二的。Claude DevKit 通过 [taste-loop.md](plugins/devkit/references/taste-loop.md)、[`/devkit:taste`](plugins/devkit/skills/taste/SKILL.md) 与 [project-adapter.md](plugins/devkit/references/project-adapter.md) 构建三层本地化进化机制：
+真实团队和开发者往往已经有了一套 `CLAUDE.md`、`AGENTS.md`、`.claude/rules/`、验证脚本或领域 Skill。Claude DevKit 不搞「一刀切覆盖」，也不因为项目有零散规则就整体躺平，而是通过 [project-adapter.md](plugins/devkit/references/project-adapter.md)、[taste-loop.md](plugins/devkit/references/taste-loop.md) 与 [`/devkit:adapt`](plugins/devkit/commands/adapt.md) / [`/devkit:taste`](plugins/devkit/skills/taste/SKILL.md) 实现**按环节细粒度融合 + 双向 Taste 进化**：
 
-- **① 项目本地适配（`CLAUDE.md`「devkit 适配」节）**：各仓库只需几行声明自有命令、审核门与产物路径，套件自动贴合项目实际习惯，无需修改插件源码。
-- **② 自我学习你的 Taste（Learn）**：从你在方案拍板、UI 微调、审查采纳/驳回与显式纠偏中的长期信号提炼个人偏好，轻确认后沉淀到**本机私有档案**（`~/.local/state/claude-devkit/taste.md` 或项目级 `.claude/devkit-taste.md`，≤ 60 行、不污染代码仓、支持自动瘦身与撤销）。
-- **③ 主动校准与提升你的 Taste（Elevate & Calibrate）**：**拒绝做盲从应声虫**。当直觉偏好触碰安全/数据一致性/静默吞错/A11y/AI 模板味等工程红线或存在更优业界标杆时，自动触发 **Respect（对齐意图）→ Contrast（硬证据对比代价与更优解）→ Co-Decide（尊重拍板并记录 Taste 跃迁）**，在适配你习惯的同时持续抬升你的工程与审美上限。
+### 1. 五层优先级 × 四种融合算子（无缝兼容自有规则）
+
+按 **L0 安全与实证硬红线 > L1 项目 `CLAUDE.md`「devkit 适配」节 > L2 项目既有规则/脚本/领域 Skill（自动发现） > L3 个人全局规则与本地 `taste.md` > L4 DevKit 默认 SDLC 最佳实践** 逐环节合并：
+
+- **覆盖（Override）**：用项目自有验证脚本（如 `.ai/verify.ps1`）、RFC 模板或既有设计系统 Skill 替换套件默认项。
+- **叠加（Augment）**：保留套件能力并追加项目门禁（如审查叠加项目 `/code-review`，排查先过项目已知假线索目录），同类检查自动去重不重复烧额。
+- **桥接（Hook）**：将团队工单入口、特定分支合并或归档验收挂接进 DevKit 生命周期。
+- **禁用（Disable）**：明确关闭不适用的能力（如内网环境禁用云端执行者、纯后端库禁用 `uiux` 与 E2E）。
+- **一键无痛接入**：老仓库直接运行 `/devkit:adapt`，只读扫描现有规则并输出 ≤ 15 行最小 `## devkit 适配` 建议草稿，确认后再写入。
+
+### 2. 双向 Taste 协同进化（学习你 × 提升你）
+
+- **自我学习你的 Taste（Learn）**：从你在方案拍板、UI 微调、审查采纳/驳回与显式纠偏中的长期信号提炼个人偏好，轻确认后沉淀到**本机私有档案**（`~/.local/state/claude-devkit/taste.md` 或项目级 `.claude/devkit-taste.md`，≤ 60 行、不污染代码仓、支持自动瘦身与撤销）。
+- **主动校准与提升你的 Taste（Elevate & Calibrate）**：**拒绝做盲从应声虫**。当直觉偏好触碰安全/数据一致性/静默吞错/A11y/AI 模板味等工程红线或存在更优业界标杆时，自动触发 **Respect（对齐意图）→ Contrast（硬证据对比代价与更优解）→ Co-Decide（尊重拍板并记录 Taste 跃迁）**，在适配你习惯的同时持续抬升你的工程与审美上限。
 
 ---
 
@@ -95,7 +106,7 @@ Claude DevKit 内置了 [handoff-protocol.md](plugins/devkit/references/handoff-
 
 ## 全生命周期技能矩阵
 
-插件内置 **8 个自动触发技能（7 阶段 SDLC + 1 个 Taste 进化）** 与 **2 个运维诊断命令（Commands）**。在 Git 仓库中直接用自然语言提出对应诉求即可自动匹配，也可随时通过斜杠命令显式调用：
+插件内置 **8 个自动触发技能（7 阶段 SDLC + 1 个 Taste 进化）** 与 **3 个运维适配命令（Commands）**。在 Git 仓库中直接用自然语言提出对应诉求即可自动匹配，也可随时通过斜杠命令显式调用：
 
 | 阶段 | 技能 / 命令 | 触发方式 | 核心最佳实践（融合业界标杆） | 关键产出物 | 底层调用与模型策略 |
 | :--- | :--- | :---: | :--- | :--- | :--- |
@@ -107,6 +118,7 @@ Claude DevKit 内置了 [handoff-protocol.md](plugins/devkit/references/handoff-
 | **06 · 全层测试** | [`/devkit:test`](plugins/devkit/skills/test/SKILL.md) | 自动 / 手动 | **三层验证金字塔 + Playwright / `webapp-testing`**：编译/类型/构建闸门 → 单 worker 限流单测 → 自动化浏览器 E2E（语义定位、禁 `waitForTimeout`、控制台/网络零报错监听、截图取证，含 [测试规范](plugins/devkit/skills/test/references/test-strategy.md)） | 三层实测命令与退出码报告、E2E 截图/Trace 证据、补写用例 | `worker.sh verify`（常规/全量双通道）+ `worker.sh implement` + `agy default` |
 | **07 · 独立审查** | [`/devkit:review`](plugins/devkit/skills/review/SKILL.md) | 自动 / 手动 | **PR-Review-Toolkit 五轴审查 + Confidence ≥ 80**：先 `ocr` 初筛再 Claude 复核关键 hunk，高信噪比过滤误报（含 [评分标尺](plugins/devkit/skills/review/references/review-rubric.md)） | `P0 / P1` 高置信度问题清单（含行号、置信度与复现条件） | `agent-worker --review`（默认 `ocr`）+ `worker.sh verify` |
 | **演进 · Taste 教练** | [`/devkit:taste`](plugins/devkit/skills/taste/SKILL.md) | 自动 / 手动 | **双向 Taste 协同进化**：从真实拍板与纠偏中沉淀本地 Taste 档案，并用 Respect → Contrast → Co-Decide 对照业界标杆校准提升（含 [进化协议](plugins/devkit/references/taste-loop.md)） | 私有 `taste.md` 偏好档案、盲区校准报告与精简建议 | 读取本地状态档案 + `worker.sh status`（零重上下文消耗） |
+| **运维 · 规则融合** | [`/devkit:adapt`](plugins/devkit/commands/adapt.md) | 手动 | 只读盘点仓库已有 `CLAUDE.md` / 规则 / 脚本与技能，识别冲突与重复 | ≤ 15 行最小 `## devkit 适配` 建议草稿（含覆盖/叠加/桥接/禁用） | `worker.sh evidence`（`quick` 省额汇总，未经确认不改文件） |
 | **运维 · 环境诊断** | [`/devkit:doctor`](plugins/devkit/commands/doctor.md) | 手动 | 零模型调用的一键健康检查 | CLI 版本、执行者配额冷却态、`agy` 模型档位映射 | `worker.sh doctor` |
 | **运维 · 名额观测** | [`/devkit:status`](plugins/devkit/commands/status.md) | 手动 | 跨会话实时任务与最近验证可信复用检查 | 活动/排队任务、自调上限、负载读数、Git 验证指纹 | `worker.sh status` |
 
@@ -296,6 +308,7 @@ claude-devkit/
 │       ├── .claude-plugin/
 │       │   └── plugin.json           # devkit 插件元信息
 │       ├── commands/
+│       │   ├── adapt.md                           # /devkit:adapt 扫描已有规则并生成最小适配草稿
 │       │   ├── doctor.md                          # /devkit:doctor 环境与配额诊断
 │       │   └── status.md                          # /devkit:status 名额池与验证记录
 │       ├── references/
