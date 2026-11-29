@@ -11,7 +11,7 @@ Claude DevKit 将 **Claude Code × GPT（Codex）× Gemini** 的多模型协同�
 
 [![Claude Code Plugin](https://img.shields.io/badge/Claude%20Code-Plugin-6366f1?style=flat-square)](https://code.claude.com)
 [![Multi-Model](https://img.shields.io/badge/Multi--Model-Claude%20%C3%97%20GPT%20%C3%97%20Gemini-8b5cf6?style=flat-square)](#设计理念与多模型协作)
-[![SDLC Suite](https://img.shields.io/badge/SDLC-8%20Skills%20%2B%203%20Commands-0ea5e9?style=flat-square)](#全生命周期技能矩阵)
+[![SDLC Suite](https://img.shields.io/badge/SDLC-8%20Skills%20%2B%204%20Commands-0ea5e9?style=flat-square)](#全生命周期技能矩阵)
 [![Version](https://img.shields.io/badge/Version-0.6.0-10b981?style=flat-square)](plugins/devkit/.claude-plugin/plugin.json)
 [![License: MIT](https://img.shields.io/badge/License-MIT-f59e0b?style=flat-square)](LICENSE)
 
@@ -106,7 +106,7 @@ Claude DevKit 内置了 [handoff-protocol.md](plugins/devkit/references/handoff-
 
 ## 全生命周期技能矩阵
 
-插件内置 **8 个自动触发技能（7 阶段 SDLC + 1 个 Taste 进化）** 与 **3 个运维适配命令（Commands）**。在 Git 仓库中直接用自然语言提出对应诉求即可自动匹配，也可随时通过斜杠命令显式调用：
+插件内置 **8 个自动触发技能（7 阶段 SDLC + 1 个 Taste 进化）** 与 **4 个运维评审命令（Commands）**。在 Git 仓库中直接用自然语言提出对应诉求即可自动匹配，也可随时通过斜杠命令显式调用：
 
 | 阶段 | 技能 / 命令 | 触发方式 | 核心最佳实践（融合业界标杆） | 关键产出物 | 底层调用与模型策略 |
 | :--- | :--- | :---: | :--- | :--- | :--- |
@@ -118,6 +118,7 @@ Claude DevKit 内置了 [handoff-protocol.md](plugins/devkit/references/handoff-
 | **06 · 全层测试** | [`/devkit:test`](plugins/devkit/skills/test/SKILL.md) | 自动 / 手动 | **三层验证金字塔 + Playwright / `webapp-testing`**：编译/类型/构建闸门 → 单 worker 限流单测 → 自动化浏览器 E2E（语义定位、禁 `waitForTimeout`、控制台/网络零报错监听、截图取证，含 [测试规范](plugins/devkit/skills/test/references/test-strategy.md)） | 三层实测命令与退出码报告、E2E 截图/Trace 证据、补写用例 | `worker.sh verify`（常规/全量双通道）+ `worker.sh implement` + `agy default` |
 | **07 · 独立审查** | [`/devkit:review`](plugins/devkit/skills/review/SKILL.md) | 自动 / 手动 | **PR-Review-Toolkit 五轴审查 + Confidence ≥ 80**：先 `ocr` 初筛再 Claude 复核关键 hunk，高信噪比过滤误报（含 [评分标尺](plugins/devkit/skills/review/references/review-rubric.md)） | `P0 / P1` 高置信度问题清单（含行号、置信度与复现条件） | `agent-worker --review`（默认 `ocr`）+ `worker.sh verify` |
 | **演进 · Taste 教练** | [`/devkit:taste`](plugins/devkit/skills/taste/SKILL.md) | 自动 / 手动 | **双向 Taste 协同进化**：从真实拍板与纠偏中沉淀本地 Taste 档案，并用 Respect → Contrast → Co-Decide 对照业界标杆校准提升（含 [进化协议](plugins/devkit/references/taste-loop.md)） | 私有 `taste.md` 偏好档案、盲区校准报告与精简建议 | 读取本地状态档案 + `worker.sh status`（零重上下文消耗） |
+| **运维 · 可视化评审** | [`/devkit:brief`](plugins/devkit/commands/brief.md) | 手动 | 生成零依赖单文件 HTML 评审台：技术架构图节点/连线直标 + 涂鸦 + 导出 `.excalidraw`；HTML 交互原型悬停标组件、框区域、原地改文案 | 一键复制精简 Delta 修订包（省 90% 上下文，零常驻内存） | `worker.sh brief <plan\|prototype\|demo>` |
 | **运维 · 规则融合** | [`/devkit:adapt`](plugins/devkit/commands/adapt.md) | 手动 | 只读盘点仓库已有 `CLAUDE.md` / 规则 / 脚本与技能，识别冲突与重复 | ≤ 15 行最小 `## devkit 适配` 建议草稿（含覆盖/叠加/桥接/禁用） | `worker.sh evidence`（`quick` 省额汇总，未经确认不改文件） |
 | **运维 · 环境诊断** | [`/devkit:doctor`](plugins/devkit/commands/doctor.md) | 手动 | 零模型调用的一键健康检查 | CLI 版本、执行者配额冷却态、`agy` 模型档位映射 | `worker.sh doctor` |
 | **运维 · 名额观测** | [`/devkit:status`](plugins/devkit/commands/status.md) | 手动 | 跨会话实时任务与最近验证可信复用检查 | 活动/排队任务、自调上限、负载读数、Git 验证指纹 | `worker.sh status` |
@@ -316,6 +317,7 @@ claude-devkit/
 │       │   └── plugin.json           # devkit 插件元信息
 │       ├── commands/
 │       │   ├── adapt.md                           # /devkit:adapt 扫描已有规则并生成最小适配草稿
+│       │   ├── brief.md                           # /devkit:brief 生成架构 + 原型单文件 HTML 评审台
 │       │   ├── doctor.md                          # /devkit:doctor 环境与配额诊断
 │       │   └── status.md                          # /devkit:status 名额池与验证记录
 │       ├── references/
@@ -324,8 +326,9 @@ claude-devkit/
 │       │   ├── taste-loop.md                      # 双向 Taste 自我学习与校准提升协议
 │       │   └── resource-optimization.md           # 本地三通道调度与编译测试提速指南
 │       ├── scripts/
-│       │   ├── capacity.py                        # 系统负载采样、自调名额池与进程树托管
-│       │   └── worker.sh                          # 统一调度入口（自动注入精简交回约束）
+│       │   ├── capacity.py                        # 系统负载采样、三通道名额池、共享缓存与进程树托管
+│       │   ├── review_board.py                    # 单文件 HTML 架构 + 原型双模评审与 Delta 生成器
+│       │   └── worker.sh                          # 统一调度入口（doctor/status/clean/brief/verify/implement/evidence）
 │       └── skills/
 │           ├── discover/SKILL.md                  # 01 · 需求调研与规格澄清
 │           ├── architect/SKILL.md                 # 02 · 架构设计与 ADR / DAG 拆解

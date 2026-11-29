@@ -28,6 +28,7 @@ $ARGUMENTS
      - **排版与布局**：明确字体角色、字阶层级（数据列用 `tabular-nums`）、对齐方式与简洁 ASCII 线框；**大胆只花在一处核心焦点，其余保持克制**。
      - **全状态与 UX 文案矩阵**：覆盖默认态、加载态、空态（给出行动引导）、错误态（直说原因与修复法，不空洞道歉）、禁用态与极端数据溢出态；CTA 使用主动动词且全程术语一致。
    - **自检闸门**：对照 [web-ui-checklist.md](references/web-ui-checklist.md) 审视方案——若任何部分像是「换个提示词也会生成的默认套路」，先修正并说明调整原因，再进入实现。
+   - **可视化原型标注闭环**：产出独立 HTML 原型供人确认 Taste 时，使用 `bash "${CLAUDE_PLUGIN_ROOT}/scripts/worker.sh" brief prototype <原型.html> -o <review.html> --open`（即 `/devkit:brief`）注入零侵入标注浮层——用户可在真实交互、悬停标组件、区域框选与原地改文案间无缝切换，并一键复制精确到 DOM 锚点的 Delta 修订包回传。
 4. **组件隔离实现与局部迭代（Visual Tier Implementation）**：
    - 按单一组件或独立视图隔离派工，支持后续针对局部元素精准迭代而不推倒整页；经共享名额池调用 `worker.sh implement` 并切至 `visual` 档位：
      ```bash
