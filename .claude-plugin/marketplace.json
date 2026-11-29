@@ -1,7 +1,7 @@
 {
   "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
   "name": "claude-devkit",
-  "description": "Multi-model (Claude Code x GPT x Gemini) end-to-end SDLC workflow plugin suite: requirements discovery, architecture design, frontend UI/UX, dev implementation, systematic debugging, and multi-axis code review over a shared dynamic slot pool.",
+  "description": "Multi-model (Claude Code x GPT x Gemini) end-to-end SDLC workflow plugin suite: requirements discovery, architecture design, frontend UI/UX, dev implementation, systematic debugging, full-stack testing (build, unit, browser E2E), and multi-axis code review over a shared dynamic slot pool.",
   "owner": {
     "name": "BJXCWL"
   },
@@ -13,7 +13,7 @@
       "author": {
         "name": "BJXCWL"
       },
-      "description": "以 Claude Code 为中枢，编排 GPT / Gemini 多模型协作的 SDLC 全生命周期研发套件：覆盖需求调研、架构设计、前端 UI/UX、开发实现、系统化 Debug 与多维度审查，统一接入动态名额池与按额度路由。"
+      "description": "以 Claude Code 为中枢，编排 GPT / Gemini 多模型协作的 SDLC 全生命周期研发套件：覆盖需求调研、架构设计、前端 UI/UX、开发实现、系统化 Debug、全层测试（编译/单测/浏览器 E2E）与多维度审查，统一接入动态名额池与按额度路由。"
     }
   ]
 }

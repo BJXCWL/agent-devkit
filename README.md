@@ -7,12 +7,12 @@
 > **工程流程拉平下限，让你专注打磨独一无二的 Taste。**
 
 每个人对产品与代码的 **Taste（品味与判断力）** 都是独一无二的，同样的 AI 编程工具在不同人手里往往效果悬殊。  
-Claude DevKit 将 **Claude Code × GPT（Codex）× Gemini** 的多模型协同与 **6 阶段软件开发生命周期（SDLC）技能** 固化为标准工程流水线——帮你消除「会不会用 AI」的工程差距，把精力从繁琐的执行、调试与防回归中彻底释放出来，只聚焦于**审视与微调 Agent 给出的方案**。
+Claude DevKit 将 **Claude Code × GPT（Codex）× Gemini** 的多模型协同与 **7 阶段软件开发生命周期（SDLC）技能** 固化为标准工程流水线——帮你消除「会不会用 AI」的工程差距，把精力从繁琐的执行、调试、测试与防回归中彻底释放出来，只聚焦于**审视与微调 Agent 给出的方案**。
 
 [![Claude Code Plugin](https://img.shields.io/badge/Claude%20Code-Plugin-6366f1?style=flat-square)](https://code.claude.com)
 [![Multi-Model](https://img.shields.io/badge/Multi--Model-Claude%20%C3%97%20GPT%20%C3%97%20Gemini-8b5cf6?style=flat-square)](#设计理念与多模型协作)
-[![SDLC Suite](https://img.shields.io/badge/SDLC-6%20Skills%20%2B%202%20Commands-0ea5e9?style=flat-square)](#全生命周期技能矩阵)
-[![Version](https://img.shields.io/badge/Version-0.4.0-10b981?style=flat-square)](plugins/devkit/.claude-plugin/plugin.json)
+[![SDLC Suite](https://img.shields.io/badge/SDLC-7%20Skills%20%2B%202%20Commands-0ea5e9?style=flat-square)](#全生命周期技能矩阵)
+[![Version](https://img.shields.io/badge/Version-0.5.0-10b981?style=flat-square)](plugins/devkit/.claude-plugin/plugin.json)
 [![License: MIT](https://img.shields.io/badge/License-MIT-f59e0b?style=flat-square)](LICENSE)
 
 [设计理念](#设计理念与多模型协作) · [为什么用它](#为什么需要-claude-devkit) · [SDLC 全流程](#软件开发生命周期sdlc全流程) · [技能矩阵](#全生命周期技能矩阵) · [快速安装](#快速安装) · [动态名额池](#底层执行引擎) · [离线测试](#离线测试)
@@ -27,7 +27,7 @@ Claude DevKit 将 **Claude Code × GPT（Codex）× Gemini** 的多模型协同�
 
 同样是打开 Claude Code 写项目，为什么有人能稳定交付生产级系统，有人却陷入反复返工？差距往往不在模型能力，而在**是否具备完整的工程方法论**：需求有没有先定验收标准、架构有没有先做取舍、UI 有没有核对全状态、修 Bug 有没有先立复现测试、交付前有没有独立审查。
 
-- **DevKit 守住工程下限**：通过 6 个自动触发的 SDLC 技能（需求调研、架构设计、前端 UI/UX、开发实现、系统化 Debug、独立审查），把资深团队的研发纪律直接内置到每一次对话中，**抹平不同使用者的操作经验差距**。
+- **DevKit 守住工程下限**：通过 7 个自动触发的 SDLC 技能（需求调研、架构设计、前端 UI/UX、开发实现、系统化 Debug、全层测试、独立审查），把资深团队的研发纪律直接内置到每一次对话中，**抹平不同使用者的操作经验差距**。
 - **人来决定产品上限**：每个人的审美、产品直觉与技术 Taste 都是独一无二的。DevKit 接管繁杂的查证、编码派工、多会话限流与测试验证，让你从「盯执行」中抽身，把宝贵精力全部投入到**评估、修正并拍板 Agent 给出的方案**上。
 
 ### 2. Claude Code × GPT × Gemini 异构协作
@@ -66,7 +66,7 @@ Claude DevKit 将 **Claude Code × GPT（Codex）× Gemini** 的多模型协同�
 
 ## 全生命周期技能矩阵
 
-插件内置 **6 个全生命周期自动触发技能（Skills）** 与 **2 个运维诊断命令（Commands）**。在 Git 仓库中直接用自然语言提出对应诉求即可自动匹配，也可随时通过斜杠命令显式调用：
+插件内置 **7 个全生命周期自动触发技能（Skills）** 与 **2 个运维诊断命令（Commands）**。在 Git 仓库中直接用自然语言提出对应诉求即可自动匹配，也可随时通过斜杠命令显式调用：
 
 | 阶段 | 技能 / 命令 | 触发方式 | 核心最佳实践（融合业界标杆） | 关键产出物 | 底层调用与模型策略 |
 | :--- | :--- | :---: | :--- | :--- | :--- |
@@ -75,7 +75,8 @@ Claude DevKit 将 **Claude Code × GPT（Codex）× Gemini** 的多模型协同�
 | **03 · 前端 UI/UX** | [`/devkit:uiux`](plugins/devkit/skills/uiux/SKILL.md) | 自动 / 手动 | **OJO / Frontend-Design / Impeccable / Vercel Guidelines**：先定形再编码、AI Slop 自检、OKLCH/Tinted Neutrals、A11y 与表单红线（含 [审计清单](plugins/devkit/skills/uiux/references/web-ui-checklist.md)） | Token 契约、6 状态矩阵、组件隔离实现与视觉审计 | `worker.sh evidence`（`agy default` 看图）+ `DEVKIT_MODEL=visual` |
 | **04 · 开发实现** | [`/devkit:dev`](plugins/devkit/skills/dev/SKILL.md) | 自动 / 手动 | **Superpowers TDD + Verification Before Completion**：失败测试先行、单写者纪律、最终版本实证验收 | 工作区改动、实测证据、审核结论（`--verdict`） | `worker.sh implement` + `worker.sh verify` + `agent-worker --review` |
 | **05 · Bug 排查** | [`/devkit:debug`](plugins/devkit/skills/debug/SKILL.md) | 自动 / 手动 | **Systematic Debugging + Silent Failure Hunter**：最小复现先行、静默吞错排查、二次失败熔断与防复发总结 | 失败复现用例、根因结论、最小修复与回归测试 | `worker.sh verify` + `agy deep` + `DEVKIT_MODEL=deep` |
-| **06 · 独立审查** | [`/devkit:review`](plugins/devkit/skills/review/SKILL.md) | 自动 / 手动 | **PR-Review-Toolkit 五轴审查 + Confidence ≥ 80**：规格/静默失败/类型安全/测试/简洁度分轴核查，高信噪比过滤误报（含 [评分标尺](plugins/devkit/skills/review/references/review-rubric.md)） | `P0 / P1` 高置信度问题清单（含行号、置信度与复现条件） | `agent-worker --review`（默认 `ocr`）+ `worker.sh verify` |
+| **06 · 全层测试** | [`/devkit:test`](plugins/devkit/skills/test/SKILL.md) | 自动 / 手动 | **三层验证金字塔 + Playwright / `webapp-testing`**：编译/类型/构建闸门 → 单 worker 限流单测 → 自动化浏览器 E2E（语义定位、禁 `waitForTimeout`、控制台/网络零报错监听、截图取证，含 [测试规范](plugins/devkit/skills/test/references/test-strategy.md)） | 三层实测命令与退出码报告、E2E 截图/Trace 证据、补写用例 | `worker.sh verify`（常规/全量双通道）+ `worker.sh implement` + `agy default` |
+| **07 · 独立审查** | [`/devkit:review`](plugins/devkit/skills/review/SKILL.md) | 自动 / 手动 | **PR-Review-Toolkit 五轴审查 + Confidence ≥ 80**：规格/静默失败/类型安全/测试/简洁度分轴核查，高信噪比过滤误报（含 [评分标尺](plugins/devkit/skills/review/references/review-rubric.md)） | `P0 / P1` 高置信度问题清单（含行号、置信度与复现条件） | `agent-worker --review`（默认 `ocr`）+ `worker.sh verify` |
 | **运维 · 环境诊断** | [`/devkit:doctor`](plugins/devkit/commands/doctor.md) | 手动 | 零模型调用的一键健康检查 | CLI 版本、执行者配额冷却态、`agy` 模型档位映射 | `worker.sh doctor` |
 | **运维 · 名额观测** | [`/devkit:status`](plugins/devkit/commands/status.md) | 手动 | 跨会话实时任务与最近验证可信复用检查 | 活动/排队任务、自调上限、负载读数、Git 验证指纹 | `worker.sh status` |
 
@@ -84,7 +85,7 @@ Claude DevKit 将 **Claude Code × GPT（Codex）× Gemini** 的多模型协同�
 ### 各阶段最佳实践速览
 
 <details>
-<summary><strong>展开查看 6 个 SDLC 阶段的执行铁律与交接契约</strong></summary>
+<summary><strong>展开查看 7 个 SDLC 阶段的执行铁律与交接契约</strong></summary>
 
 1. **需求调研（`discover`）**
    - 先读仓库已有领域模型与接口，绝不向用户询问代码里已经写明的事实。
@@ -110,7 +111,11 @@ Claude DevKit 将 **Claude Code × GPT（Codex）× Gemini** 的多模型协同�
    - 铁律：**先复现 → 再证因 → 后修复 → 补回归**。重点排查静默失败（吞错、空 `catch`、虚假 fallback、竞态与脏缓存）；动代码前必须讲清「触发条件 + 根因位置 + 错误机理」。
    - 熔断机制：同一问题连续两次修复未果，立即停止打补丁并推翻前置假设；修复后沉淀一句话防复发要点。
 
-6. **独立代码审查（`review`）**
+6. **全层测试验证（`test`）**
+   - 按「**Layer 1 编译/类型/构建 → Layer 2 单元与集成测试 → Layer 3 自动化浏览器 E2E**」分层推进，全部经 `worker.sh verify` 接入共享名额池与单 worker 限流，全量套件自动走独立全量通道。
+   - 内置 [test-strategy.md](plugins/devkit/skills/test/references/test-strategy.md) 规范：Playwright / 浏览器自动化强制语义定位器（`getByRole` / `getByLabel` / `getByTestId`）、禁止硬编码 `waitForTimeout()`、挂接 `pageerror`/`console` error/4xx-5xx 监听、失败留截图与 Trace，必要时用 `agy` 做视觉走查。
+
+7. **独立代码审查（`review`）**
    - 按「规格符合度 / 正确性与静默失败 / 类型安全性能 / 测试有效性 / 简洁度与规范」五轴正交核查，避免格式通过掩盖核心逻辑或静默吞错。
    - 引入 [review-rubric.md](plugins/devkit/skills/review/references/review-rubric.md) 的 **Confidence Scoring ≥ 80 降噪门槛**，仅输出经源码核实的高置信度 `P0 (91–100)` / `P1 (80–90)` 问题并附 `文件:行号` 与复现条件。
 
@@ -160,6 +165,7 @@ git clone https://github.com/BJXCWL/claude-devkit.git
 - 「照这张设计稿重构筛选栏和表格空态，注意暗色模式和移动端」→ 自动触发 **`uiux`**
 - 「接口在并发重试时偶现重复扣款，帮忙定位根因并补回归测试」→ 自动触发 **`debug`**
 - 「按刚才确认的方案实现批量导出并跑完相关测试」→ 自动触发 **`dev`**
+- 「帮我跑一遍编译构建、核心模块单测，并用 Playwright 浏览器自动化把登录和下单链路测通」→ 自动触发 **`test`**
 - 「审查一下当前分支相对 `main` 的全部改动」→ 自动触发 **`review`**
 
 ### 4. 更新与卸载
@@ -272,8 +278,11 @@ claude-devkit/
 │           │   └── references/web-ui-checklist.md #    └ AI Slop 校准与 Web 工程审计清单
 │           ├── dev/SKILL.md                       # 04 · TDD 开发实现与实证验收闭环
 │           ├── debug/SKILL.md                     # 05 · 系统化 Bug 排查与根因修复
+│           ├── test/
+│           │   ├── SKILL.md                       # 06 · 全层测试（编译构建 / 单元测试 / 浏览器 E2E）
+│           │   └── references/test-strategy.md    #    └ 三层验证策略与 Playwright 防 Flaky 规范
 │           └── review/
-│               ├── SKILL.md                       # 06 · 五轴独立审查与高信噪比过滤
+│               ├── SKILL.md                       # 07 · 五轴独立审查与高信噪比过滤
 │               └── references/review-rubric.md    #    └ 置信度 ≥80 评分标尺与静默失败核查表
 ├── tests/
 │   ├── smoke.py                      # 全技能清单、路由、查证降级与输入安全离线测试
