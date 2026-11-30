@@ -146,12 +146,12 @@ def elastic_jobs(running_local=0, full=False):
     if running_local > 0:
         return 1
     cpus = os.cpu_count() or 2
-    # Solo build: use up to 4 threads (leave P-cores / headroom for foreground IDE & Claude sessions)
+    # Solo build: use up to 4 threads (leave P-cores / headroom for foreground IDE & agent sessions)
     return max(2, min(4, cpus // 4)) if not full else max(2, min(4, cpus // 3))
 
 
 def priority_flag(lane_kind):
-    """Lower local compile/test priority so foreground IDE, browser, and Claude sessions stay responsive."""
+    """Lower local compile/test priority so foreground IDE, browser, and agent sessions stay responsive."""
     if lane_kind == "remote":
         return 0
     pref = os.environ.get("DEVKIT_PRIORITY", "below_normal").strip().lower()
@@ -205,12 +205,23 @@ def git_common_dir(cwd=None):
     return None, False
 
 
+def devkit_dir(base, override=None):
+    """State/cache dir shared by every agent platform: explicit override, else `agent-devkit`; a pre-existing
+    legacy `claude-devkit` dir keeps being used so sessions on older installs share the same slot pool."""
+    if override:
+        return Path(override)
+    base = Path(base)
+    if not (base / "agent-devkit").exists() and (base / "claude-devkit").is_dir():
+        return base / "claude-devkit"
+    return base / "agent-devkit"
+
+
 def shared_cache_env(env, cwd=None):
     """Inject multi-process-safe shared build/package cache dirs per main git repo (across worktrees).
     Never overwrites explicit user/project env vars. Disable with DEVKIT_SHARED_CACHE=0."""
     if env.get("DEVKIT_SHARED_CACHE", "1").strip().lower() in ("0", "false", "no", "off"):
         return None
-    cache_home = Path(env.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "claude-devkit"
+    cache_home = devkit_dir(Path(env.get("XDG_CACHE_HOME") or Path.home() / ".cache"), env.get("DEVKIT_CACHE_DIR"))
     common, _ = git_common_dir(cwd)
     if common is None:
         return None
@@ -674,7 +685,7 @@ def execute(command, env, slot_data, job, lane_kind="normal"):
 
 
 def run(action, command):
-    root = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "claude-devkit"
+    root = devkit_dir(Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state"), os.environ.get("DEVKIT_STATE_DIR"))
     root.mkdir(parents=True, exist_ok=True)
     env = os.environ.copy()
     if action == "status":

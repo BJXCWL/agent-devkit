@@ -21,6 +21,8 @@ CASES = [
     ("你好", None),
     ("/devkit:doctor", None),
     ("用 devkit:debug 看一下这个问题", None),
+    ("用可编辑 HTML 画一张企业知识库 RAG 与权限校验架构图", "diagram"),
+    ("把发布审批流程画成泳道图", "diagram"),
     ("今天天气怎么样", None),
 ]
 

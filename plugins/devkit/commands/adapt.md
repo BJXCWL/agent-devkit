@@ -1,10 +1,10 @@
 ---
-description: 扫描当前仓库已有规则、脚本与技能，生成与 Claude DevKit 无缝融合的最小「devkit 适配」配置草稿（只读不改文件）
+description: 扫描当前仓库已有规则、脚本与技能，生成与 DevKit 无缝融合的最小「devkit 适配」配置草稿（只读不改文件）
 ---
 你正在为当前项目做 **DevKit 规则适配与融合诊断**。全程**只读，未经用户确认不修改项目任何文件**，并严格遵守 `${CLAUDE_PLUGIN_ROOT}/references/project-adapter.md` 与 `${CLAUDE_PLUGIN_ROOT}/references/handoff-protocol.md`（省额原则：不扫整仓业务源码）。
 
 1. **轻量盘点现有规则与工程入口**：
-   - 检查当前仓库根目录及常见规则位置：`CLAUDE.md`、`AGENTS.md`、`.claude/rules/`、`.cursorrules`、`.ai/`（如 `verify.ps1`）、`Makefile`、`package.json` / `pyproject.toml` / `pom.xml` / `Cargo.toml`、`playwright.config.*` 以及用户全局 `~/.claude/CLAUDE.md` 中的通用约束。
+   - 检查当前仓库根目录及常见规则位置：`CLAUDE.md`、`AGENTS.md`、`.claude/rules/`、`.cursorrules`、`.ai/`（如 `verify.ps1`）、`Makefile`、`package.json` / `pyproject.toml` / `pom.xml` / `Cargo.toml`、`playwright.config.*` 以及用户全局 `~/.claude/CLAUDE.md`、`~/.codex/AGENTS.md`、`~/.gemini/GEMINI.md` 等中的通用约束。
    - 若规则文件超过 3 个或篇幅很长，使用只读查证外包汇总，避免把长规则全文灌入 Claude 上下文：
      ```bash
      DEVKIT_AGY_MODEL=quick bash "${CLAUDE_PLUGIN_ROOT}/scripts/worker.sh" evidence <<'DEVKIT_TASK'
@@ -18,4 +18,4 @@ description: 扫描当前仓库已有规则、脚本与技能，生成与 Claude
    - **过期/失效提醒**（如有）：指出文档里提到但本地已不存在的脚本或路径。
 3. **输出最小 `## devkit 适配` 建议草稿（≤ 15 行）**：
    - 只写与 DevKit 默认行为存在差异的环节，每行用 `[覆盖]` / `[叠加]` / `[桥接]` / `[禁用]` 标明融合方式。
-   - 明确询问用户：是否需要把这份适配节写入项目 `CLAUDE.md`（或调整其中条目）。
+   - 明确询问用户：是否需要把这份适配节写入项目 `CLAUDE.md` 或 `AGENTS.md`（或调整其中条目）。

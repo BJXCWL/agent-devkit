@@ -1,21 +1,21 @@
 <div align="center">
 
-# Claude DevKit
+# Agent DevKit
 
-**以 Claude Code 为中枢，编排 GPT / Gemini 多模型协作的 SDLC 全生命周期工程套件**
+**一套技能、护栏与执行引擎，同时跑在 Claude Code、ZCode、Codex、Gemini CLI、Antigravity 与 DeepSeek Harness 上的多模型 SDLC 全生命周期工程套件**
 
 > **工程流程拉平下限，让你专注打磨独一无二的 Taste。**
 
 每个人对产品与代码的 **Taste（品味与判断力）** 都是独一无二的，同样的 AI 编程工具在不同人手里往往效果悬殊。  
-Claude DevKit 将 **Claude Code × GPT（Codex）× Gemini** 的多模型协同与 **7 阶段软件开发生命周期（SDLC）技能** 固化为标准工程流水线——帮你消除「会不会用 AI」的工程差距，把精力从繁琐的执行、调试、测试与防回归中彻底释放出来，只聚焦于**审视与微调 Agent 给出的方案**。
+Agent DevKit 将 **任一主力 Agent 平台 × GPT（Codex）× Gemini × Kimi × DeepSeek** 的多模型协同与 **7 阶段软件开发生命周期（SDLC）技能** 固化为标准工程流水线——帮你消除「会不会用 AI」的工程差距，把精力从繁琐的执行、调试、测试与防回归中彻底释放出来，只聚焦于**审视与微调 Agent 给出的方案**。
 
-[![Claude Code Plugin](https://img.shields.io/badge/Claude%20Code-Plugin-6366f1?style=flat-square)](https://code.claude.com)
+[![Platforms](https://img.shields.io/badge/Platforms-Claude%20Code%20%7C%20ZCode%20%7C%20Codex%20%7C%20Gemini%20CLI%20%7C%20Antigravity%20%7C%20DeepSeek%20Harness-6366f1?style=flat-square)](#多平台支持)
 [![Multi-Model](https://img.shields.io/badge/Multi--Model-Claude%20%C3%97%20GPT%20%C3%97%20Gemini-8b5cf6?style=flat-square)](#设计理念与多模型协作)
 [![SDLC Suite](https://img.shields.io/badge/SDLC-8%20Skills%20%2B%204%20Commands%20%2B%20Hooks-0ea5e9?style=flat-square)](#全生命周期技能矩阵)
-[![Version](https://img.shields.io/badge/Version-0.7.1-10b981?style=flat-square)](plugins/devkit/.claude-plugin/plugin.json)
+[![Version](https://img.shields.io/badge/Version-0.8.0-10b981?style=flat-square)](plugins/devkit/.claude-plugin/plugin.json)
 [![License: MIT](https://img.shields.io/badge/License-MIT-f59e0b?style=flat-square)](LICENSE)
 
-[工程理论白皮书](docs/architecture.md) · [设计理念](#设计理念与多模型协作) · [省额与抗腐烂](#省额协作薄中枢--厚执行) · [规则融合与 Taste 进化](#自有规则融合与双向-taste-进化) · [SDLC 全流程](#软件开发生命周期sdlc全流程) · [技能矩阵](#全生命周期技能矩阵) · [快速安装](#快速安装) · [离线测试](#离线测试)
+[工程理论白皮书](docs/architecture.md) · [设计理念](#设计理念与多模型协作) · [多平台支持](#多平台支持) · [省额与抗腐烂](#省额协作薄中枢--厚执行) · [规则融合与 Taste 进化](#自有规则融合与双向-taste-进化) · [SDLC 全流程](#软件开发生命周期sdlc全流程) · [技能矩阵](#全生命周期技能矩阵) · [快速安装](#快速安装) · [离线测试](#离线测试)
 
 </div>
 
@@ -30,23 +30,45 @@ Claude DevKit 将 **Claude Code × GPT（Codex）× Gemini** 的多模型协同�
 - **DevKit 守住工程下限**：通过 7 个自动触发的 SDLC 技能（需求调研、架构设计、前端 UI/UX、开发实现、系统化 Debug、全层测试、独立审查），把资深团队的研发纪律直接内置到每一次对话中，**抹平不同使用者的操作经验差距**。
 - **人来决定产品上限**：每个人的审美、产品直觉与技术 Taste 都是独一无二的。DevKit 接管繁杂的查证、编码派工、多会话限流与测试验证，让你从「盯执行」中抽身，把宝贵精力全部投入到**评估、修正并拍板 Agent 给出的方案**上。
 
-### 2. Claude Code × GPT × Gemini 异构协作
+### 2. 主会话 × GPT × Gemini 异构协作
 
 不让单一模型硬扛整条研发链路，而是让最擅长的模型各司其职，并由统一的共享名额池调度：
 
 | 协作角色 | 负责模型 / 工具 | 擅长分工 |
 | :--- | :--- | :--- |
-| **技术总控 & 验收官** | **Claude Code** | 理解上下文、澄清需求、制定架构与验收标准、统筹派工、读真实 diff 做最终验收 |
+| **技术总控 & 验收官** | **主会话 Agent**（Claude Code / ZCode / Codex / Gemini CLI / Antigravity / DeepSeek Harness 任一） | 理解上下文、澄清需求、制定架构与验收标准、统筹派工、读真实 diff 做最终验收 |
 | **主力编码执行者** | **GPT（Codex）** *(经 `agent-worker`)* | 专注高质量代码实现与返工；本周额度临近上限时自动按 **`Gemini → Kimi → DeepSeek`** 平滑切换，途中耗尽自动生成交接单续做 |
 | **多模态查证与方案顾问** | **Gemini** *(经 `agy` 只读计划模式)* | 解析设计稿、截图、录屏与长文档，开展只读跨模块取证与独立第二方案（未装或冷却时自动兜底重派） |
 | **双阶对抗式独立审查** | **open-code-review（`ocr`）+ 异构复核** | 先过 Spec 规格门再跑故障注入四问，跳出作者上下文确认偏误，高置信度（≥80）过滤误报 |
 
 ---
 
+## 多平台支持
+
+同一套 SDLC 技能、确定性护栏与执行引擎（名额池、任务账本、Taste 档案）在 6 个 Agent 平台上运行；**所有平台共享同一个状态目录**（`~/.local/state/agent-devkit`，从旧版升级时沿用已有的 `claude-devkit`），在同一台机器上混用多个平台也不会互相抢满 CPU / 内存或丢账本。
+
+| 平台 | 安装方式 | 技能 | 自动路由钩子 | 安全护栏钩子 | 规则 / 上下文 |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Claude Code** | 插件市场 `BJXCWL/agent-devkit` | `/devkit:*`（原生命名空间） | `UserPromptSubmit` | 可选（`guard.sh`） | 项目 `CLAUDE.md` |
+| **ZCode** | 同一插件市场（兼容 Claude 插件格式），或 `devkit.py install zcode` | `/devkit:*` 或 `devkit-*` | `UserPromptSubmit`（插件方式） | — | `~/.zcode/AGENTS.md`（`--rules`） |
+| **Codex** | `devkit.py install codex [--hooks] [--rules]` | `~/.codex/skills/devkit-*` | `UserPromptSubmit`（`--hooks`，需 `/hooks` 信任） | `PreToolUse` · `Bash` | `~/.codex/AGENTS.md`（`--rules`） |
+| **Gemini CLI** | `devkit.py install gemini` | 扩展内 `devkit-*` | `BeforeAgent` | `BeforeTool` | 扩展 `GEMINI.md` |
+| **Antigravity** | `devkit.py install antigravity` | 插件内 `devkit-*` | `PreInvocation` | `PreToolUse` | 插件 `rules/AGENTS.md` |
+| **DeepSeek Harness** | `devkit.py install dsh` | `~/.dsh/skills/devkit-*` | 需 `hooks-claude-code` 桥接 | 同左 | 项目 `AGENTS.md` |
+
+**怎么做到一份源码多平台**：
+
+- **单一事实来源**：`plugins/devkit` 是规范源（Claude Code / ZCode 直接安装它）。[`tools/devkit.py`](tools/devkit.py) 为其他平台渲染副本：技能改名为 `devkit-*`、`${CLAUDE_PLUGIN_ROOT}` 换成实际安装路径、`bash worker.sh` 换成跨平台的 `python worker.py`、Windows 下 heredoc 派工单换成 PowerShell here-string、`/devkit:*` 命令转成同名技能。改技能只改规范源，重新 `install` 即同步，不再手工维护分叉副本。
+- **一份钩子脚本多种方言**：[`route.py`](plugins/devkit/scripts/route.py) 与 [`guard.py`](plugins/devkit/scripts/guard.py) 按 `--platform`（或载荷形状自动识别）输出各平台要求的格式：Claude / ZCode / Codex / DeepSeek Harness 走 `hookSpecificOutput` + 退出码 `2`，Gemini CLI 走 `BeforeAgent` / `BeforeTool`，Antigravity 走 camelCase 载荷与 `{"decision": ...}` JSON。护栏同时识别 `Bash`、`run_command`、`run_shell_command` 与 Codex argv 形式的命令。
+- **跨平台执行入口**：[`worker.py`](plugins/devkit/scripts/worker.py) 解决 Windows PowerShell 下 `bash` 命中 WSL、`agent-worker` 无 `.cmd` 后缀两个坑；按环境变量识别宿主平台（`DEVKIT_PLATFORM` 可显式指定），在 Antigravity 内自动避开 `agy` 嵌套自调。
+- **安装安全**：只覆盖带 `.agent-devkit.json` 标记的目录；同名但非本工具安装的技能默认跳过（`--force` 才覆盖）；改共享配置（Codex `hooks.json`、全局 `AGENTS.md`）必须显式加 `--hooks` / `--rules`，只增删自己的条目与标记块，并留 `.bak-agent-devkit` 备份；`--dry-run` 只打印不落盘；`uninstall` 原样撤回。
+
+---
+
 ## 省额协作：薄中枢 × 厚执行
 
 Claude Code 额度消耗过快的根因几乎都来自**上下文膨胀**（在主会话里直读几十个文件、反复改代码、灌入上千行测试/报错日志，后续每轮对话都在重复为庞大历史买单）。  
-Claude DevKit 内置了 [handoff-protocol.md](plugins/devkit/references/handoff-protocol.md) 双向交接协议，把 Claude 的每一份额度精准留在**最高杠杆的决策层**：
+Agent DevKit 内置了 [handoff-protocol.md](plugins/devkit/references/handoff-protocol.md) 双向交接协议，把 Claude 的每一份额度精准留在**最高杠杆的决策层**：
 
 | 环节 | 归属方 | 省额机制 |
 | :--- | :---: | :--- |
@@ -61,7 +83,7 @@ Claude DevKit 内置了 [handoff-protocol.md](plugins/devkit/references/handoff-
 
 ## 自有规则融合与双向 Taste 进化
 
-真实团队和开发者往往已经有了一套 `CLAUDE.md`、`AGENTS.md`、`.claude/rules/`、验证脚本或领域 Skill。Claude DevKit 不搞「一刀切覆盖」，也不因为项目有零散规则就整体躺平，而是通过 [project-adapter.md](plugins/devkit/references/project-adapter.md)、[taste-loop.md](plugins/devkit/references/taste-loop.md) 与 [`/devkit:adapt`](plugins/devkit/commands/adapt.md) / [`/devkit:taste`](plugins/devkit/skills/taste/SKILL.md) 实现**按环节细粒度融合 + 双向 Taste 进化**：
+真实团队和开发者往往已经有了一套 `CLAUDE.md`、`AGENTS.md`、`.claude/rules/`、验证脚本或领域 Skill。Agent DevKit 不搞「一刀切覆盖」，也不因为项目有零散规则就整体躺平，而是通过 [project-adapter.md](plugins/devkit/references/project-adapter.md)、[taste-loop.md](plugins/devkit/references/taste-loop.md) 与 [`/devkit:adapt`](plugins/devkit/commands/adapt.md) / [`/devkit:taste`](plugins/devkit/skills/taste/SKILL.md) 实现**按环节细粒度融合 + 双向 Taste 进化**：
 
 ### 1. 五层优先级 × 四种融合算子（无缝兼容自有规则）
 
@@ -75,16 +97,16 @@ Claude DevKit 内置了 [handoff-protocol.md](plugins/devkit/references/handoff-
 
 ### 2. 双向 Taste 协同进化（学习你 × 提升你）
 
-- **自我学习你的 Taste（Learn）**：从你在方案拍板、UI 微调、审查采纳/驳回与显式纠偏中的长期信号提炼个人偏好，轻确认后沉淀到**本机私有档案**（`~/.local/state/claude-devkit/taste.md` 或项目级 `.claude/devkit-taste.md`，≤ 60 行、不污染代码仓、支持自动瘦身与撤销）。
+- **自我学习你的 Taste（Learn）**：从你在方案拍板、UI 微调、审查采纳/驳回与显式纠偏中的长期信号提炼个人偏好，轻确认后沉淀到**本机私有档案**（`~/.local/state/agent-devkit/taste.md` 或项目级 `.claude/devkit-taste.md`，≤ 60 行、不污染代码仓、支持自动瘦身与撤销）。
 - **主动校准与提升你的 Taste（Elevate & Calibrate）**：**拒绝做盲从应声虫**。当直觉偏好触碰安全/数据一致性/静默吞错/A11y/AI 模板味等工程红线或存在更优业界标杆时，自动触发 **Respect（对齐意图）→ Contrast（硬证据对比代价与更优解）→ Co-Decide（尊重拍板并记录 Taste 跃迁）**，在适配你习惯的同时持续抬升你的工程与审美上限。
 
 ---
 
-## 为什么需要 Claude DevKit
+## 为什么需要 Agent DevKit
 
-把 AI 编程助手直接丢进真实项目，通常会踩四个典型工程坑。Claude DevKit 融合了 **Spec-Driven Development（规格驱动开发）**、**Explore-Plan-Code-Verify**、**Systematic Debugging** 与 **Multi-Axis Review** 等业界最佳实践，从流程与基础设施两层同时收口：
+把 AI 编程助手直接丢进真实项目，通常会踩四个典型工程坑。Agent DevKit 融合了 **Spec-Driven Development（规格驱动开发）**、**Explore-Plan-Code-Verify**、**Systematic Debugging** 与 **Multi-Axis Review** 等业界最佳实践，从流程与基础设施两层同时收口：
 
-| 常见工程痛点 | 传统 Vibe Coding 表现 | Claude DevKit 工程解法 |
+| 常见工程痛点 | 传统 Vibe Coding 表现 | Agent DevKit 工程解法 |
 | :--- | :--- | :--- |
 | **需求漂移 & 盲目开工** | 一句话直接写代码，改完才发现漏了边界态、破坏兼容 | **先调研再设计再编码**：`discover` 澄清验收契约、`architect` 产出 ADR 与接口契约、确认后再进入 `dev` |
 | **前端产出千篇一律** | 脱离项目设计系统、遗漏空态/加载态/响应式与键盘可访问性 | **设计系统优先 + 视觉闭环**：`uiux` 盘点现有 Token，用多模态 `agy` 查证设计稿，切 `visual` 档位组件隔离交付 |
@@ -100,7 +122,7 @@ Claude DevKit 内置了 [handoff-protocol.md](plugins/devkit/references/handoff-
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/sdlc-workflow-dark.png">
   <source media="(prefers-color-scheme: light)" srcset="docs/assets/sdlc-workflow-light.png">
-  <img alt="Claude DevKit 多模型 SDLC 全生命周期工程架构" src="docs/assets/sdlc-workflow-light.png">
+  <img alt="Agent DevKit 多模型 SDLC 全生命周期工程架构" src="docs/assets/sdlc-workflow-light.png">
 </picture>
 
 ---
@@ -119,6 +141,7 @@ Claude DevKit 内置了 [handoff-protocol.md](plugins/devkit/references/handoff-
 | **06 · 全层测试** | [`/devkit:test`](plugins/devkit/skills/test/SKILL.md) | 自动 / 手动 | **三层验证金字塔 + Playwright / `webapp-testing`**：编译/类型/构建闸门 → 单 worker 限流单测 → 自动化浏览器 E2E（语义定位、禁 `waitForTimeout`、控制台/网络零报错监听、截图取证，含 [测试规范](plugins/devkit/skills/test/references/test-strategy.md)） | 三层实测命令与退出码报告、E2E 截图/Trace 证据、补写用例 | `worker.sh verify`（常规/全量双通道）+ `worker.sh implement` + `agy default` |
 | **07 · 独立审查** | [`/devkit:review`](plugins/devkit/skills/review/SKILL.md) | 自动 / 手动 | **PR-Review-Toolkit 五轴审查 + Confidence ≥ 80**：先 `ocr` 初筛再 Claude 复核关键 hunk，高信噪比过滤误报（含 [评分标尺](plugins/devkit/skills/review/references/review-rubric.md)） | `P0 / P1` 高置信度问题清单（含行号、置信度与复现条件） | `agent-worker --review`（默认 `ocr`）+ `worker.sh verify` |
 | **演进 · Taste 教练** | [`/devkit:taste`](plugins/devkit/skills/taste/SKILL.md) | 自动 / 手动 | **双向 Taste 协同进化**：从真实拍板与纠偏中沉淀本地 Taste 档案，并用 Respect → Contrast → Co-Decide 对照业界标杆校准提升（含 [进化协议](plugins/devkit/references/taste-loop.md)） | 私有 `taste.md` 偏好档案、盲区校准报告与精简建议 | 读取本地状态档案 + `worker.sh status`（零重上下文消耗） |
+| **设计 · 可编辑画图** | [`/devkit:diagram`](plugins/devkit/skills/diagram/SKILL.md) | 自动 / 手动 | **模板与数据分离 + C4 分层**：AI 只写 `GRAPH_DATA` JSON，`diagram.py` 校验（重叠、越界、悬空连线、主题）后注入固定编辑器模板；按 [生命周期文档模板](plugins/devkit/references/sdlc-templates.md) §3.5 为上下文 / 容器 / 部署 / 泳道选图 | 100% 离线的 `.html`：拖拽节点与分组、拖角改大小、双击改字换色、连线、撤销、Ctrl+S 覆盖保存、导出 2x PNG / SVG | `python scripts/diagram.py build \| validate \| extract` |
 | **运维 · 可视化评审** | [`/devkit:brief`](plugins/devkit/commands/brief.md) | 手动 | 生成零依赖单文件 HTML 评审台：技术架构图节点/连线直标 + 涂鸦 + 导出 `.excalidraw`；HTML 交互原型悬停标组件、框区域、原地改文案 | 一键复制精简 Delta 修订包（省 90% 上下文，零常驻内存） | `worker.sh brief <plan\|prototype\|demo>` |
 | **运维 · 规则融合** | [`/devkit:adapt`](plugins/devkit/commands/adapt.md) | 手动 | 只读盘点仓库已有 `CLAUDE.md` / 规则 / 脚本与技能，识别冲突与重复 | ≤ 15 行最小 `## devkit 适配` 建议草稿（含覆盖/叠加/桥接/禁用） | `worker.sh evidence`（`quick` 省额汇总，未经确认不改文件） |
 | **运维 · 环境诊断** | [`/devkit:doctor`](plugins/devkit/commands/doctor.md) | 手动 | 零模型调用的一键健康检查 | CLI 版本、执行者配额冷却态、`agy` 模型档位映射 | `worker.sh doctor` |
@@ -169,37 +192,45 @@ Claude DevKit 内置了 [handoff-protocol.md](plugins/devkit/references/handoff-
 
 ## 快速安装
 
-### 1. 通过 GitHub Marketplace 安装（推荐）
-
-在 Claude Code 会话中执行：
+### 1. Claude Code（推荐通过 GitHub 插件市场）
 
 ```bash
-/plugin marketplace add BJXCWL/claude-devkit
-/plugin install devkit@claude-devkit
+/plugin marketplace add BJXCWL/agent-devkit
+/plugin install devkit@agent-devkit
 ```
 
-### 2. 本地克隆安装（二次开发与调试）
+本地二次开发时挂载克隆目录：`/plugin marketplace add ./agent-devkit`，再 `/plugin install devkit@agent-devkit`。
+
+### 2. ZCode
+
+在 ZCode「设置 → 插件 → 添加市场」填 `BJXCWL/agent-devkit` 后安装 `devkit`（ZCode 兼容 Claude 插件格式，含自动路由钩子）。不想走市场时也可用下方脚本安装为 `~/.zcode/skills/devkit-*`，两种方式二选一，避免技能重复。
+
+### 3. Codex / Gemini CLI / Antigravity / DeepSeek Harness
 
 ```bash
-git clone https://github.com/BJXCWL/claude-devkit.git
+git clone https://github.com/BJXCWL/agent-devkit.git
+cd agent-devkit
+
+python tools/devkit.py list                        # 查看支持的平台与本机检测结果
+python tools/devkit.py install codex --dry-run     # 先预览将写入哪些文件
+python tools/devkit.py install codex --hooks --rules
+python tools/devkit.py install gemini antigravity dsh
+python tools/devkit.py install zcode --rules       # ZCode 不走插件市场时
 ```
 
-在 Claude Code 会话中挂载本地目录并安装：
+- 技能、脚本与引用文档按平台渲染后写入各自目录（见上方[多平台支持](#多平台支持)表）；Codex / ZCode / DeepSeek Harness 共用运行时目录 `~/.local/share/agent-devkit`。
+- Codex 的新钩子需要在 Codex 中运行 `/hooks` 审查并信任后才生效。
+- 更新：`git pull` 后重新执行同一条 `install`；卸载：`python tools/devkit.py uninstall <平台...>`。
+
+### 4. 首检与日常使用
+
+安装完成后，在任意 Git 仓库内执行环境诊断（Claude Code / ZCode 插件用 `/devkit:doctor`、`/devkit:status`；其他平台直接让 Agent 调用 `devkit-doctor` / `devkit-status` 技能，或运行 `python <运行时目录>/scripts/worker.py doctor`）：
 
 ```bash
-/plugin marketplace add ./claude-devkit
-/plugin install devkit@claude-devkit
-```
-
-### 3. 首检与日常使用
-
-安装完成后，在任意 Git 仓库内执行：
-
-```bash
-# 1. 检查本地 CLI、执行者配额与 agy 模型档位（不消耗模型调用）
+# 1. 检查宿主平台、本地 CLI、执行者配额与 agy 模型档位（不消耗模型调用）
 /devkit:doctor
 
-# 2. 查看跨会话执行名额池与本目录最近一次验证记录
+# 2. 查看跨会话、跨平台共享的执行名额池与本目录最近一次验证记录
 /devkit:status
 ```
 
@@ -212,19 +243,31 @@ git clone https://github.com/BJXCWL/claude-devkit.git
 - 「帮我跑一遍编译构建、核心模块单测，并用 Playwright 浏览器自动化把登录和下单链路测通」→ 自动触发 **`test`**
 - 「审查一下当前分支相对 `main` 的全部改动」→ 自动触发 **`review`**
 
-### 4. 更新与卸载
+### 5. Claude Code 更新与卸载
 
 ```bash
-# 更新插件市场与插件版本
-claude plugin marketplace update claude-devkit
-claude plugin update devkit@claude-devkit
-
-# 在当前 Claude Code 会话中热重载
-/reload-plugins
-
-# 卸载插件
-claude plugin uninstall devkit@claude-devkit
+claude plugin marketplace update agent-devkit
+claude plugin update devkit@agent-devkit
+/reload-plugins                                   # 在当前会话中热重载
+claude plugin uninstall devkit@agent-devkit
 ```
+
+> 从旧名 `claude-devkit` 升级：先 `claude plugin uninstall devkit@claude-devkit` 并移除旧市场，再按上面添加 `agent-devkit`。GitHub 会把旧仓库地址自动重定向到新地址。
+
+---
+
+## 生命周期文档模板与可编辑画图
+
+- **文档模板**（[`sdlc-templates.md`](plugins/devkit/references/sdlc-templates.md)）：开篇先定写法——参照航空受控英语 ASD-STE100 做到「80% 达标」（短句、一句一事、主动语态、一个概念一个名字），并给出「文字 → 图 → 评审页 → 一次性交互演示页」的表达形式阶梯（思路参考 [Karpathy 的受控写作与用完即弃产物](https://36kr.com/p/4009626690539397)）；然后是联网整理的业界标准骨架，按 S / M / L / 事故四档规模裁剪——需求：轻量 PRD、SRS（ISO/IEC/IEEE 29148）；设计：Google 式 Design Doc / RFC、arc42 十二节、软件设计说明（IEEE 1016 视点）、MADR 格式 ADR、C4 分层图表选型；测试：测试计划与完成报告（ISO/IEC/IEEE 29119-3）；发布运维：发布说明、无责复盘（Google SRE）、Runbook。`discover` / `architect` / `test` 在项目没有自有模板时按它出文档，项目「devkit 适配」节指定的模板优先。
+- **可编辑画图**（[`/devkit:diagram`](plugins/devkit/skills/diagram/SKILL.md)）：编辑器逻辑固化在 [`assets/diagram-editor.html`](plugins/devkit/assets/diagram-editor.html)，每次画图 AI 只生成结构化 JSON：
+
+```bash
+python plugins/devkit/scripts/diagram.py demo -o demo.html                  # 先看内置示例
+python plugins/devkit/scripts/diagram.py build arch.json -o arch.html       # 校验 + 注入
+python plugins/devkit/scripts/diagram.py extract arch.html -o arch.json     # 取回人工改过的最新数据再迭代
+```
+
+  生成的 `.html` 双击即用、完全离线；Chrome / Edge 下「保存 HTML」（Ctrl+S）首次选位置后直接覆盖同一文件，其他浏览器下载新文件；「导出 PNG」为 2 倍清晰度。时序图、状态机与 ER 图仍用 Mermaid；需要人在图上批注回传时用 `/devkit:brief`。
 
 ---
 
@@ -232,7 +275,7 @@ claude plugin uninstall devkit@claude-devkit
 
 ### 动态执行名额池与本地资源调度（`capacity.py`）
 
-针对多会话并发下「编译测试卡顿、内存换页雪崩、远程派工被误拦」等痛点，所有会话共享 `~/.local/state/claude-devkit`（或 `$XDG_STATE_HOME/claude-devkit`）下的三通道调度器，直接读取系统级实时 CPU、内存占比与**剩余可用物理内存（`avail_gb`）**（完整提速清单见 [resource-optimization.md](plugins/devkit/references/resource-optimization.md)）：
+针对多会话并发下「编译测试卡顿、内存换页雪崩、远程派工被误拦」等痛点，所有平台、所有会话共享 `~/.local/state/agent-devkit`（或 `$XDG_STATE_HOME/agent-devkit`；旧版 `claude-devkit` 目录已存在时沿用）下的三通道调度器，直接读取系统级实时 CPU、内存占比与**剩余可用物理内存（`avail_gb`）**（完整提速清单见 [resource-optimization.md](plugins/devkit/references/resource-optimization.md)）：
 
 | 机制 | 设计细节 |
 | :--- | :--- |
@@ -261,10 +304,10 @@ claude plugin uninstall devkit@claude-devkit
 
 | 依赖 | 级别 | 说明 |
 | :--- | :---: | :--- |
-| **Bash** | 必需 | 运行插件入口脚本 `worker.sh`；若环境中存在多个 bash，可通过 `DEVKIT_BASH` 显式指定 |
+| **Bash** | Claude / ZCode 必需 | Claude 插件入口 `worker.sh` 与 agy 查证路线需要；Windows 下用 Git Bash（`DEVKIT_BASH` / `DEVKIT_GIT_BASH` 可显式指定）。其他平台走 `worker.py`，不直接依赖 Bash |
 | **Python 3.10+** | 必需 | 驱动 `capacity.py` 负载采样、文件锁排队与进程树托管 |
 | **Git** | 必需 | 工作区状态探测、Worktree 隔离与验证前后提交版本指纹 |
-| **Claude Code** | 必需 | 插件宿主环境 |
+| **Agent 平台** | 必需（任一） | Claude Code、ZCode、Codex、Gemini CLI、Antigravity 或 DeepSeek Harness |
 | **`agent-worker`** | 推荐 | 负责多模型路由、续做、交接与 `--plan` / `--review`（位于 `PATH` 中） |
 | **`agy`（Antigravity CLI）** | 可选 | 多模态只读查证（设计稿、截图、长文档）；未装时自动回退至 `agent-worker --plan` |
 | **`ocr`（open-code-review）** | 可选 | 提供独立第二视角代码审查 |
@@ -274,10 +317,14 @@ claude plugin uninstall devkit@claude-devkit
 ## 环境变量配置
 
 <details>
-<summary><strong>展开查看全部 18 项可调环境变量</strong></summary>
+<summary><strong>展开查看全部 23 项可调环境变量</strong></summary>
 
 | 变量 | 默认值 | 说明 |
 | :--- | :--- | :--- |
+| `DEVKIT_PLATFORM` | 自动识别 | 显式指定宿主平台：`claude` / `zcode` / `codex` / `gemini` / `antigravity` / `dsh`（影响钩子输出方言与查证路线） |
+| `DEVKIT_ROUTE` | `on` | 设 `off` 关闭自动技能路由提示 |
+| `DEVKIT_EVIDENCE` | `auto` | `worker.py evidence` 路线：`auto`（装了 agy 且不在 Antigravity 内时优先 agy）/ `plan`（固定 `agent-worker --plan`） |
+| `DEVKIT_STATE_DIR` | 见下 | 显式指定共享状态目录（名额池、账本、验证记录、Taste） |
 | `DEVKIT_GUARD` | `enforce` | 原生 Hooks 确定性护栏模式：`enforce`（阻断毁灭命令 + 高内存重编译引流）/ `strict` / `warn` / `off` |
 | `DEVKIT_MAX_SLOTS` | 动态计算 | 强制覆盖本地定向构建/测试并发名额上限（正整数） |
 | `DEVKIT_REMOTE_SLOTS` | `max(4, hw_cap × 2)` | 远程模型派工通道（`implement` / `evidence`）并发上限 |
@@ -294,10 +341,10 @@ claude plugin uninstall devkit@claude-devkit
 | `DEVKIT_EXECUTOR` | `auto` | 指定执行者：`auto` / `codex` / `kimi` / `deepseek` / `gemini`（审查另支持 `ocr`） |
 | `DEVKIT_MODEL` | `default` | 实现模型档位（`quick` / `default` / `deep` / `visual`）或具体模型 ID |
 | `DEVKIT_AGY_MODEL` | `default` | `agy` 查证档位（`quick` / `default` / `deep`）或具体模型 ID |
-| `DEVKIT_SESSION` | `$CLAUDE_CODE_SESSION_ID` | 会话显示名，展示于 `/devkit:status` |
+| `DEVKIT_SESSION` | 宿主会话 ID | 会话显示名，展示于 `/devkit:status`（自动取 Claude / Codex / Antigravity 等的会话 ID） |
 | `DEVKIT_BASH` | 自动探测 | 显式指定 Bash 可执行路径 |
 | `AGENT_WORKER_ROOT` | `$XDG_STATE_HOME/agent-worker` | `agent-worker` 运行记录与冷却状态（`_quota.json`）目录 |
-| `XDG_STATE_HOME` | `~/.local/state` | 插件状态文件根路径（锁文件、负载缓存与验证证明位于 `claude-devkit/` 子目录） |
+| `XDG_STATE_HOME` | `~/.local/state` | 插件状态文件根路径（锁文件、负载缓存与验证证明位于 `agent-devkit/` 子目录，旧版 `claude-devkit/` 已存在时沿用） |
 
 </details>
 
@@ -306,9 +353,9 @@ claude plugin uninstall devkit@claude-devkit
 ## 目录结构
 
 ```text
-claude-devkit/
+agent-devkit/
 ├── .claude-plugin/
-│   └── marketplace.json              # Claude Code 插件市场清单
+│   └── marketplace.json              # Claude Code / ZCode 插件市场清单
 ├── docs/
 │   ├── architecture.md               # 六大 Agent Harness 工程理论与架构设计白皮书
 │   └── assets/
@@ -317,7 +364,7 @@ claude-devkit/
 ├── plugins/
 │   └── devkit/
 │       ├── .claude-plugin/
-│       │   └── plugin.json           # devkit 插件元信息（v0.7.0）
+│       │   └── plugin.json           # devkit 插件元信息（v0.8.0）
 │       ├── hooks/
 │       │   └── hooks.json            # UserPromptSubmit 技能自动路由注册
 │       ├── commands/
@@ -325,24 +372,30 @@ claude-devkit/
 │       │   ├── brief.md                           # /devkit:brief 生成架构 + 原型单文件 HTML 评审台
 │       │   ├── doctor.md                          # /devkit:doctor 环境与配额诊断
 │       │   └── status.md                          # /devkit:status 名额池、切片账本与验证记录
+│       ├── assets/
+│       │   └── diagram-editor.html               # 离线可编辑架构图编辑器模板（模板与数据分离）
 │       ├── references/
 │       │   ├── project-adapter.md                 # 项目 CLAUDE.md「devkit 适配」五层融合规范
 │       │   ├── handoff-protocol.md                # Claude ⇄ agent-worker 省额分工与抗腐烂切片协议
 │       │   ├── taste-loop.md                      # 双向 Taste 进化与高信号 Compound Codify 协议
-│       │   └── resource-optimization.md           # 本地三通道调度与编译测试提速指南
+│       │   ├── resource-optimization.md           # 本地三通道调度与编译测试提速指南
+│       │   └── sdlc-templates.md                  # 生命周期文档模板（PRD / SRS / Design Doc / arc42 / ADR / 测试计划 / 复盘）与图表选型
 │       ├── scripts/
+│       │   ├── diagram.py                         # 可编辑画图：GRAPH_DATA 校验、注入模板、从 HTML 取回数据
 │       │   ├── capacity.py                        # 系统负载采样、三通道名额池、共享缓存与进程树托管
-│       │   ├── guard.py / guard.sh                # 毫秒级确定性安全阻断与高内存重编译引流守卫
-│       │   ├── route.py                           # 按用户请求关键词路由到 discover/architect/uiux/dev/debug/test/review
+│       │   ├── guard.py / guard.sh                # 多平台确定性安全阻断与高内存重编译引流守卫
+│       │   ├── route.py                           # 多平台技能路由钩子（按请求关键词路由到 discover/architect/uiux/dev/debug/test/review）
 │       │   ├── ledger.py                          # 跨 /clear 任务切片账本与 .devkit/tasks.md 镜像同步
 │       │   ├── review_board.py                    # 单文件 HTML 架构 + 原型双模评审与 Delta 生成器
-│       │   └── worker.sh                          # 统一调度入口（doctor/status/ledger/clean/brief/verify/implement/evidence）
+│       │   ├── worker.py                          # 跨平台统一入口（PowerShell / POSIX，各平台渲染副本均调用它）
+│       │   └── worker.sh                          # Claude 插件 Bash 入口（含 agy 查证档位解析）
 │       └── skills/
 │           ├── discover/SKILL.md                  # 01 · 需求调研与规格澄清
 │           ├── architect/SKILL.md                 # 02 · 架构设计与 ADR / DAG 拆解
 │           ├── uiux/
 │           │   ├── SKILL.md                       # 03 · 前端 UI/UX 设计与视觉验收
 │           │   └── references/web-ui-checklist.md #    └ AI Slop 校准与 Web 工程审计清单
+│           ├── diagram/SKILL.md                   # 设计 · 离线可编辑 HTML 架构 / 部署 / 流程图
 │           ├── dev/SKILL.md                       # 04 · TDD 开发实现与实证验收闭环
 │           ├── debug/SKILL.md                     # 05 · 系统化 Bug 排查与根因修复
 │           ├── test/
@@ -352,11 +405,16 @@ claude-devkit/
 │           │   ├── SKILL.md                       # 07 · 五轴独立审查与高信噪比过滤
 │           │   └── references/review-rubric.md    #    └ 置信度 ≥80 评分标尺与静默失败核查表
 │           └── taste/SKILL.md                     # 演进 · 个人 Taste 学习、本地适配与校准提升
+├── platforms/                        # 各平台模板：Antigravity 插件清单与钩子、Gemini CLI 扩展、Codex 钩子、通用规则 rules.md
+├── tools/
+│   └── devkit.py                     # 多平台渲染 / 安装 / 卸载工具
 ├── tests/
 │   ├── eval_suite.py                 # 12-Factor 黄金评测：渐进式披露预算、Hooks 攻防矩阵、跨 Worktree 账本与开源隐私门禁
 │   ├── smoke.py                      # 全技能清单、路由、查证降级与输入安全离线测试
 │   ├── capacity_test.py              # 多进程并发排队、自调上限、双通道与进程树清理测试
-│   └── route_test.py                 # agent-worker 路由、冷却与中途交接离线测试
+│   ├── route_test.py                 # agent-worker 路由、冷却与中途交接离线测试
+│   ├── skill_route_test.py           # 技能自动路由关键词离线测试
+│   └── platform_test.py              # 6 平台钩子方言、渲染产物与幂等安装 / 卸载测试
 ├── LICENSE
 └── README.md
 ```
@@ -374,6 +432,8 @@ claude-devkit/
 python -X utf8 tests/eval_suite.py
 python -X utf8 tests/smoke.py
 python -X utf8 tests/capacity_test.py
+python -X utf8 tests/skill_route_test.py
+python -X utf8 tests/platform_test.py
 
 # 若本机 ~/.local/bin 已安装 agent-worker，可运行完整路由与交接测试：
 python -X utf8 tests/route_test.py

@@ -28,7 +28,7 @@
 | `DEVKIT_NODE_MEM_MB` | `3072`（全量 `4096`） | 未配置 `NODE_OPTIONS` 时自动附加的 `--max-old-space-size` 上限（MB） |
 | `DEVKIT_JVM_MEM_MB` | `2048`（全量 `3072`） | 未配置 `-Xmx` 时自动附加到 `MAVEN_OPTS` / `GRADLE_OPTS` 的堆上限（MB）；Gradle 默认附加 `-Dorg.gradle.daemon=false` 防常驻内存泄漏 |
 | `DEVKIT_SHARED_CACHE` | `1`（开启） | 设为 `0` 可关闭跨 Worktree 自动共享构建缓存注入 |
-| `XDG_CACHE_HOME` | `~/.cache` | 共享构建缓存根路径（位于 `claude-devkit/` 子目录） |
+| `XDG_CACHE_HOME` | `~/.cache` | 共享构建缓存根路径（位于 `agent-devkit/` 子目录；旧版 `claude-devkit/` 仍在时沿用） |
 
 ---
 

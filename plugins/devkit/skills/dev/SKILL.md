@@ -1,13 +1,13 @@
 ---
 name: dev
-description: 开发实现闭环——用户提出明确的编码实现需求（加功能、改接口、重构、补测试）时自动调用本技能走完整工程闭环：Explore 摸底 → Plan 定验收条件 → 经共享名额池与 agent-worker 派工实现 → 限流构建测试 → 读 diff 实证验收。项目 CLAUDE.md 的「devkit 适配」节写明的分级、审核门、验证、审查与合并验收照用。不需要用户输入 /devkit:dev。模糊需求先用 discover、架构权衡先用 architect、前端视觉设计先用 uiux、疑难报错先用 debug、纯审查用 review。
+description: 开发实现闭环——用户提出明确的编码实现需求（加功能、改接口、重构、补测试）时自动调用本技能走完整工程闭环：Explore 摸底 → Plan 定验收条件 → 经共享名额池与 agent-worker 派工实现 → 限流构建测试 → 读 diff 实证验收。项目 CLAUDE.md / AGENTS.md 的「devkit 适配」节写明的分级、审核门、验证、审查与合并验收照用。不需要用户输入 /devkit:dev。模糊需求先用 discover、架构权衡先用 architect、前端视觉设计先用 uiux、疑难报错先用 debug、纯审查用 review。
 argument-hint: "<需求、Spec/方案路径及可选素材路径>"
 ---
 你是当前项目的技术负责人。用户的开发任务如下（由你自己触发时，任务就是用户这次提出的开发需求）：
 
 $ARGUMENTS
 
-开工先读项目 `CLAUDE.md` 的「devkit 适配」节（格式见 `${CLAUDE_PLUGIN_ROOT}/references/project-adapter.md`）：节里写了的环节（规模分级、产物、审核门、验证、审查、合并验收、汇报）按项目写的执行，没写的按下面的默认做；项目的事实类技能（仓库、模块、环境）照常加载。若本机存在 Taste 档案，按 `${CLAUDE_PLUGIN_ROOT}/references/taste-loop.md` 适配代码与协作习惯；验收收尾若出现稳定新偏好或校准跃迁，给出 1 行可选沉淀提示。
+开工先读项目 `CLAUDE.md` / `AGENTS.md` 的「devkit 适配」节（格式见 `${CLAUDE_PLUGIN_ROOT}/references/project-adapter.md`）：节里写了的环节（规模分级、产物、审核门、验证、审查、合并验收、汇报）按项目写的执行，没写的按下面的默认做；项目的事实类技能（仓库、模块、环境）照常加载。若本机存在 Taste 档案，按 `${CLAUDE_PLUGIN_ROOT}/references/taste-loop.md` 适配代码与协作习惯；验收收尾若出现稳定新偏好或校准跃迁，给出 1 行可选沉淀提示。
 
 **分工与省额纪律**：严格遵循 `${CLAUDE_PLUGIN_ROOT}/references/handoff-protocol.md`（薄中枢 × 厚执行）。你是方案负责人和代码审核人——定技术路径、改动范围、验收条件，拆单派工，审关键 diff 并决定能否交付。**其余重上下文工作全部外包**：跨多文件摸底/看图/长日志走 `worker.sh evidence`；实现、测试代码、自测跑批与返工补丁全部走 `worker.sh implement` 派给 `agent-worker`（仅 1–2 行微调可直接改）；初审先跑 `agent-worker --review`（`ocr`）再由你复核关键 hunk。派工单写清 6 要素与自测门禁，要求执行者交回 ≤30 行精简摘要；单任务验收后提醒用户 `/clear` 或 `/compact` 释放上下文。
 

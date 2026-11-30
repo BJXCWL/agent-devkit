@@ -10,12 +10,12 @@
 
 | 作用域 | 存放路径 | 适用内容 |
 | :--- | :--- | :--- |
-| **全局个人 Taste** | `${XDG_STATE_HOME:-~/.local/state}/claude-devkit/taste.md` | 跨项目通用的审美偏好、代码风格、沟通密度、风险偏好、高频盲区提醒 |
+| **全局个人 Taste** | `${XDG_STATE_HOME:-~/.local/state}/agent-devkit/taste.md` | 跨项目通用的审美偏好、代码风格、沟通密度、风险偏好、高频盲区提醒 |
 | **项目级 Taste** | `<repo>/.claude/devkit-taste.md`（建议加入 `.git/info/exclude`） | 仅针对当前仓库的架构倾向、模块品味与交互风格微调 |
 
 ### 四层决策优先级
 1. **安全、数据正确性与不可破坏红线**（不可因个人偏好妥协）
-2. **项目 `CLAUDE.md`「devkit 适配」节**（团队契约优先于个人习惯）
+2. **项目 `CLAUDE.md` / `AGENTS.md`「devkit 适配」节**（团队契约优先于个人习惯）
 3. **用户本地 Taste 档案**（项目级覆盖全局级）
 4. **SDLC 技能内置的业界最佳实践**（默认基线）
 

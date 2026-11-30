@@ -1,16 +1,22 @@
 {
   "name": "devkit",
-  "version": "0.7.1",
-  "description": "以 Claude Code 为中枢的生产级多模型 Agent Harness 与 SDLC 套件：原生 Hooks 确定性护栏、跨 /clear 抗腐烂任务账本（.devkit/tasks.md）、Codex+Gemini 优先异构路由、双阶对抗审查与双向 Taste 复利进化。",
+  "version": "0.8.0",
+  "description": "多平台生产级多模型 Agent Harness 与 SDLC 套件（Claude Code / ZCode 原生插件，Codex / Gemini CLI / Antigravity / DeepSeek Harness 经 tools/devkit.py 渲染安装）：原生 Hooks 确定性护栏、跨 /clear 抗腐烂任务账本（.devkit/tasks.md）、Codex+Gemini 优先异构路由、双阶对抗审查与双向 Taste 复利进化。",
   "author": {
     "name": "BJXCWL"
   },
-  "homepage": "https://github.com/BJXCWL/claude-devkit",
-  "repository": "https://github.com/BJXCWL/claude-devkit",
+  "homepage": "https://github.com/BJXCWL/agent-devkit",
+  "repository": "https://github.com/BJXCWL/agent-devkit",
   "license": "MIT",
   "keywords": [
     "claude-code",
     "claude-plugin",
+    "codex",
+    "gemini-cli",
+    "antigravity",
+    "zcode",
+    "deepseek-harness",
+    "agent-skills",
     "sdlc",
     "spec-driven-development",
     "workflow",

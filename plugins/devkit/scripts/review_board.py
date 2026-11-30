@@ -1,10 +1,10 @@
-"""Zero-dependency single-file HTML Review Workbench for Claude DevKit.
+"""Zero-dependency single-file HTML Review Workbench for Agent DevKit.
 
 Generates self-contained, offline-ready HTML review pages with ZERO resident memory footprint:
   1. `plan`      — Render a concise JSON spec into an interactive Architecture & Plan Review HTML
                    (decision cards, inline-editable text with automatic diff, node/edge-anchored
                    diagram comments, freehand box/arrow/pin annotations, .excalidraw export, and
-                   one-click compact Delta Markdown export for Claude Code).
+                   one-click compact Delta Markdown export for any agent session).
   2. `prototype` — Inject a non-invasive Figma/Agentation-style review overlay into ANY existing
                    HTML prototype (Interact vs Annotate/Edit toggle, Desktop/Tablet/Mobile viewport
                    switcher, DOM element hover-highlight + anchored pins, inline copy editing with
@@ -135,7 +135,7 @@ PROTOTYPE_OVERLAY_SNIPPET = r"""
 </div>
 <div id="dk-modal-bg" data-dk-ui="1">
   <div id="dk-modal">
-    <div style="font-weight:700;font-size:15px;">原型评审 Delta 修订包（精简格式 · 直接贴给 Claude Code）</div>
+    <div style="font-weight:700;font-size:15px;">原型评审 Delta 修订包（精简格式 · 直接贴回 Agent 会话）</div>
     <pre id="dk-delta-out"></pre>
     <div class="dk-m-foot">
       <span id="dk-copy-tip" style="font-size:12px;color:#94a3b8;">仅包含变更差值与精准组件锚点</span>
@@ -340,7 +340,7 @@ PROTOTYPE_OVERLAY_SNIPPET = r"""
   document.getElementById('dk-modal-close').addEventListener('click', function() { modalBg.style.display = 'none'; });
   document.getElementById('dk-modal-copy').addEventListener('click', function() {
     navigator.clipboard.writeText(deltaOut.textContent).then(function() {
-      copyTip.textContent = '已复制到剪贴板，直接粘贴给 Claude Code 即可！';
+      copyTip.textContent = '已复制到剪贴板，直接粘贴回 Agent 会话即可！';
     }).catch(function() {
       copyTip.textContent = '请全选上方文本框手动复制';
     });
@@ -367,7 +367,7 @@ PLAN_BOARD_TEMPLATE = r"""<!DOCTYPE html>
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>__TITLE__ — Claude DevKit 方案与原型评审台</title>
+<title>__TITLE__ — Agent DevKit 方案与原型评审台</title>
 <style>
   :root {
     --bg: #f8fafc; --surface: #ffffff; --surface-2: #f1f5f9; --border: #e2e8f0;
@@ -591,7 +591,7 @@ PLAN_BOARD_TEMPLATE = r"""<!DOCTYPE html>
   <!-- Export Delta Modal -->
   <div class="modal-bg" id="modal-bg">
     <div class="modal">
-      <div style="font-weight:700;font-size:15px;">精简 Delta 修订包（直接粘贴给 Claude Code · 省 90% 额度）</div>
+      <div style="font-weight:700;font-size:15px;">精简 Delta 修订包（直接粘贴回 Agent 会话 · 省 90% 额度）</div>
       <pre id="delta-pre"></pre>
       <div style="display:flex;justify-content:space-between;align-items:center;">
         <span id="copy-status" style="font-size:12px;color:#94a3b8;">只包含你的拍板、文字 Diff 与精准节点/组件锚点</span>
@@ -929,7 +929,7 @@ document.getElementById('btn-excalidraw').addEventListener('click', () => {
     elements.push({ id: 'rect-' + n.id, type: 'rectangle', x: n.x, y: n.y, width: w, height: h, strokeColor: '#1e293b', backgroundColor: '#eff6ff', fillStyle: 'solid', strokeWidth: 2, roughness: 1, roundness: { type: 3 }, seed: 100 + i, version: 1, isDeleted: false });
     elements.push({ id: 'txt-' + n.id, type: 'text', x: n.x + 12, y: n.y + 18, width: w - 24, height: 28, text: (state.nodeNotes[n.id]?.newLabel || n.label) + (n.sub ? '\n' + n.sub : ''), fontSize: 16, fontFamily: 1, textAlign: 'center', verticalAlign: 'middle', strokeColor: '#0f172a', seed: 200 + i, version: 1, isDeleted: false });
   });
-  const blob = new Blob([JSON.stringify({ type: 'excalidraw', version: 2, source: 'claude-devkit', elements, appState: { viewBackgroundColor: '#ffffff' } }, null, 2)], { type: 'application/json' });
+  const blob = new Blob([JSON.stringify({ type: 'excalidraw', version: 2, source: 'agent-devkit', elements, appState: { viewBackgroundColor: '#ffffff' } }, null, 2)], { type: 'application/json' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = (SPEC.slug || 'architecture') + '.excalidraw'; a.click();
 });
 
@@ -979,7 +979,7 @@ document.getElementById('btn-export').addEventListener('click', () => {
 document.getElementById('modal-close').addEventListener('click', () => { document.getElementById('modal-bg').style.display = 'none'; });
 document.getElementById('modal-copy').addEventListener('click', () => {
   navigator.clipboard.writeText(document.getElementById('delta-pre').textContent).then(() => {
-    document.getElementById('copy-status').textContent = '已复制！直接粘贴回 Claude Code 即可精准按你的 Taste 执行。';
+    document.getElementById('copy-status').textContent = '已复制！直接粘贴回 Agent 会话即可精准按你的 Taste 执行。';
   });
 });
 
@@ -1113,7 +1113,7 @@ DEMO_PROTOTYPE_HTML = """<!DOCTYPE html>
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Claude DevKit HTML Review Workbench Generator")
+    parser = argparse.ArgumentParser(description="Agent DevKit HTML Review Workbench Generator")
     sub = parser.add_subparsers(dest="mode", required=True)
 
     p_plan = sub.add_parser("plan", help="Render plan/architecture JSON (+ optional prototype HTML) to review HTML")

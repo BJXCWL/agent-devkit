@@ -10,7 +10,7 @@ $ARGUMENTS
 本技能遵循 `${CLAUDE_PLUGIN_ROOT}/references/taste-loop.md` 与 `${CLAUDE_PLUGIN_ROOT}/references/handoff-protocol.md`（保持 Claude 上下文极瘦，只读写轻量 Taste 档案，不污染业务代码仓）。
 
 ### 档案位置
-- **全局个人 Taste**：`${XDG_STATE_HOME:-$HOME/.local/state}/claude-devkit/taste.md`
+- **全局个人 Taste**：`${XDG_STATE_HOME:-$HOME/.local/state}/agent-devkit/taste.md`
 - **项目级 Taste**（仅当用户明确要求绑定当前仓库时使用）：`<repo>/.claude/devkit-taste.md`
 
 ### 4 种核心模式（按用户输入自动匹配）

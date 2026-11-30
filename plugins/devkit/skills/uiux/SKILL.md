@@ -7,7 +7,7 @@ argument-hint: "<页面/组件需求、设计稿、参考链接或截图路径>"
 
 $ARGUMENTS
 
-开工先读项目 `CLAUDE.md` 的「devkit 适配」节（格式见 `${CLAUDE_PLUGIN_ROOT}/references/project-adapter.md`）：节里写了的环节按项目写的执行，没写的按本技能默认做。项目已有设计系统和前端规范技能（组件库、页面版式、原型对照）时，Token、组件和版式以它们为准，本技能只补流程和自检。若本机存在 Taste 档案，按 `${CLAUDE_PLUGIN_ROOT}/references/taste-loop.md` 吸收用户的视觉审美偏好，同时对落入 AI 模板味或破坏可用性的直觉做温柔校准。
+开工先读项目 `CLAUDE.md` / `AGENTS.md` 的「devkit 适配」节（格式见 `${CLAUDE_PLUGIN_ROOT}/references/project-adapter.md`）：节里写了的环节按项目写的执行，没写的按本技能默认做。项目已有设计系统和前端规范技能（组件库、页面版式、原型对照）时，Token、组件和版式以它们为准，本技能只补流程和自检。若本机存在 Taste 档案，按 `${CLAUDE_PLUGIN_ROOT}/references/taste-loop.md` 吸收用户的视觉审美偏好，同时对落入 AI 模板味或破坏可用性的直觉做温柔校准。
 
 本技能融合 **Shape-Then-Build（先定形再编码）**、**角色化设计迭代（需求→信息架构→视觉 Token→可交互原型→局部精调）**、**AI 模板味（AI Slop）自检** 与 **Web Interface 工程红线**。需要核查完整视觉反模式、色彩排版与 A11y/表单/动效审计项时，先读取同目录下的 [web-ui-checklist.md](references/web-ui-checklist.md)。
 

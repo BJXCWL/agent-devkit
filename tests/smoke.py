@@ -63,7 +63,7 @@ with tempfile.TemporaryDirectory() as tmp:
     optional = ("agy",)
     for name in ("agent-worker", *optional):
         (bins / name).write_text(AGY_FIXTURE if name == "agy" else FIXTURE, newline="\n")
-    state = root / "state/claude-devkit"
+    state = root / "state/agent-devkit"
     state.mkdir(parents=True)
     (state / "pressure.json").write_text(json.dumps({"source": "fixture", "cpu": 10, "memory": 20,
                                                       "time": time.time()}))

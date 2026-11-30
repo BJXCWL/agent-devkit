@@ -1,25 +1,38 @@
-"""Deterministic effect-boundary guard for claude-devkit hooks (PreToolUse / PostToolUse).
+"""Deterministic effect-boundary guard for devkit tool hooks, shared by every agent platform.
 
 Enforces computational safety rails outside the LLM reasoning loop (<25ms, stdlib-only):
-  1. Hard-blocks destructive Git/filesystem commands (outside heredoc payloads) and edits to protected files.
+  1. Hard-blocks destructive Git/filesystem commands (outside Bash heredocs and PowerShell
+     here-strings) and edits to protected config/credential/key files.
   2. Intercepts unthrottled heavy build/test runs (Maven/Gradle/Cargo/Playwright/frontend build):
-     blocks with a copy-pasteable `worker.sh verify ...` command under RAM pressure (>=85% or <4GB free),
-     or emits a lightweight reminder when RAM headroom is ample.
-  3. Emits an anti-context-rot reminder on PostToolUse when Bash output exceeds 12,000 chars.
+     blocks with a copy-pasteable `worker verify ...` command under RAM pressure (>=85% or <4GB
+     free), or emits a lightweight reminder when RAM headroom is ample.
+  3. `post` phase: emits an anti-context-rot reminder when shell output exceeds 12,000 chars.
 
+Platform dialects (pick with `--platform`, or let the payload shape decide):
+  claude / zcode / codex / dsh   PreToolUse,  stdin {"tool_name","tool_input"}; block = exit 2 + stderr
+  gemini                         BeforeTool,  same input shape;               block = exit 2 + stderr
+  antigravity                    PreToolUse,  stdin {"toolCall":{"name","args"}}; always JSON
+                                 {"decision": "allow"|"deny", "reason"} on stdout
+
+Usage: guard.py [pre|post] [--platform <name>]
 Escape hatch: DEVKIT_GUARD=enforce (default) | strict | warn | off
 """
+from __future__ import annotations
+
 import ctypes
 import json
 import os
 import re
 import sys
+from pathlib import Path
 
 HEAVY_MEM_PCT = 85
 LOW_AVAIL_GB = 4.0
 LARGE_OUTPUT_CHARS = 12000
 
-DESTRUCTIVE_BASH_PATTERNS = [
+PLATFORMS = ("claude", "zcode", "codex", "gemini", "antigravity", "dsh")
+
+DESTRUCTIVE_CMD_PATTERNS = [
     (re.compile(r"(?:^|[;&|\n])\s*git\b[^\n;|&]*\breset\s+--hard\b"),
      "禁止无授权执行 `git reset --hard`（会抹掉未提交改动）。请先向用户确认或改用安全备份分支。"),
     (re.compile(r"(?:^|[;&|\n])\s*git\b[^\n;|&]*\b(?:checkout\s+--|restore(?:\s+--staged)?)\s+(?:\.|:/|\*)(?:\s|$|[;&|])"),
@@ -30,11 +43,17 @@ DESTRUCTIVE_BASH_PATTERNS = [
      "禁止执行不带 `--force-with-lease` 的 `git push --force`。"),
     (re.compile(r"(?:^|[;&|\n])\s*rm\s+-[a-zA-Z]*r[a-zA-Z]*f[a-zA-Z]*\s+(?:/|~|\$HOME|\.\.|[A-Za-z]:[/\\]?(?:\s|$))"),
      "禁止对根目录、主目录或上级目录执行 `rm -rf`。"),
+    (re.compile(r"(?:^|[;&|\n])\s*Remove-Item\b[^\n;|&]*-Recurse[^\n;|&]*-Force[^\n;|&]*(?:\\|/|~|\.\.|[A-Za-z]:\\?\s*$)", re.I),
+     "禁止对根目录、主目录或上级目录执行 `Remove-Item -Recurse -Force`。"),
 ]
 
 PROTECTED_FILE_PATTERNS = [
     (re.compile(r"(?:^|/)(\.claude/settings\.json)$", re.I),
      "严禁修改用户全局 `~/.claude/settings.json`。"),
+    (re.compile(r"(?:^|/)(\.gemini/antigravity-cli/settings\.json|\.gemini/config/config\.json|\.gemini/settings\.json)$", re.I),
+     "禁止直接改写 Gemini / Antigravity 全局配置文件，请通过官方命令或交由用户确认。"),
+    (re.compile(r"(?:^|/)(\.codex/config\.toml|\.codex/auth\.json|\.zcode/cli/config\.json|\.dsh/\.credentials\.yaml)$", re.I),
+     "禁止直接改写 Codex / ZCode / DeepSeek Harness 的全局配置或凭证文件，请交由用户确认。"),
     (re.compile(r"(?:^|/)(\.env\.(?:prod|production)|id_rsa|id_ed25519|.*credentials\.json)$", re.I),
      "禁止直接改写生产环境变量或私钥/凭证文件，请交由用户人工处理。"),
     (re.compile(r"\.(?:pem|key|pfx|p12)$", re.I),
@@ -51,28 +70,53 @@ HEAVY_BUILD_RE = re.compile(
     r")"
 )
 
-BYPASS_VERIFY_RE = re.compile(r"(?:worker\.sh[\"']?\s+(?:verify|implement|evidence|clean|brief)|verify\.ps1\b|agent-worker\b)")
+BYPASS_VERIFY_RE = re.compile(
+    r"(?:worker\.(?:sh|py)[\"']?\s+(?:verify|implement|evidence|clean|brief|review|aw)|verify\.ps1\b|agent-worker\b)"
+)
+
+# Shell tools: Claude/ZCode/Codex `Bash`, Antigravity `run_command`, Gemini CLI `run_shell_command`.
+SHELL_TOOLS = {"Bash", "run_command", "run_shell_command", "shell", "local_shell", "exec_command"}
+WRITE_TOOLS = {
+    "Write", "Edit", "MultiEdit", "NotebookEdit",                                   # Claude / ZCode / Codex
+    "write_file", "replace",                                                         # Gemini CLI
+    "edit_file", "write_to_file", "replace_file_content", "multi_replace_file_content",  # Antigravity
+}
 
 
-def strip_heredocs(cmd: str) -> str:
-    """Strip heredoc bodies so task briefs mentioning `git reset --hard` or `mvn test` never false-positive."""
+def strip_embedded_blocks(cmd: str) -> str:
+    """Strip Bash heredocs (`<<'EOF'`) and PowerShell here-strings (`@'...'@`, `@"..."@`) so task briefs
+    mentioning `git reset --hard` or `mvn test` never false-positive."""
     lines = cmd.splitlines()
     out = []
-    end_marker = None
-    strip_tabs = False
-    heredoc_open = re.compile(r"<<(-?)\s*(?:['\"]([^'\"]+)['\"]|([A-Za-z_][A-Za-z0-9_]*))")
+    bash_marker = None
+    bash_strip_tabs = False
+    ps_marker = None
+    bash_open = re.compile(r"<<(-?)\s*(?:['\"]([^'\"]+)['\"]|([A-Za-z_][A-Za-z0-9_]*))")
+    ps_open = re.compile(r"@(['\"])\s*$")
     for line in lines:
-        if end_marker is not None:
-            check = line.lstrip("\t") if strip_tabs else line
-            if check.strip() == end_marker:
-                end_marker = None
+        if bash_marker is not None:
+            check = line.lstrip("\t") if bash_strip_tabs else line
+            if check.strip() == bash_marker:
+                bash_marker = None
+            continue
+        if ps_marker is not None:
+            if line.startswith(ps_marker):
+                ps_marker = None
             continue
         out.append(line)
-        m = heredoc_open.search(line)
-        if m:
-            strip_tabs = (m.group(1) == "-")
-            end_marker = m.group(2) or m.group(3)
+        bm = bash_open.search(line)
+        if bm:
+            bash_strip_tabs = bm.group(1) == "-"
+            bash_marker = bm.group(2) or bm.group(3)
+            continue
+        pm = ps_open.search(line)
+        if pm:
+            ps_marker = pm.group(1) + "@"
     return "\n".join(out)
+
+
+# Backwards-compatible name used by older tests and callers.
+strip_heredocs = strip_embedded_blocks
 
 
 def fast_memory_probe():
@@ -116,46 +160,109 @@ def fast_memory_probe():
     return None, None
 
 
-def block(msg: str) -> None:
-    sys.stderr.write(f"[devkit guard] {msg}\n")
-    sys.exit(2)
+class Hook:
+    """Speaks one platform's hook dialect."""
+
+    def __init__(self, platform: str, payload: dict):
+        self.platform = platform
+        self.payload = payload
+        self.json_always = platform == "antigravity"
+
+    def allow(self) -> None:
+        if self.json_always:
+            print(json.dumps({"decision": "allow"}))
+        sys.exit(0)
+
+    def deny(self, reason: str) -> None:
+        if self.json_always:
+            print(json.dumps({"decision": "deny", "reason": f"[devkit guard] {reason}"}, ensure_ascii=False))
+            sys.exit(0)
+        sys.stderr.write(f"[devkit guard] {reason}\n")
+        sys.exit(2)
+
+    def nudge(self, text: str, default_event: str) -> None:
+        if self.json_always:
+            print(json.dumps({"decision": "allow"}))
+            sys.exit(0)
+        event = self.payload.get("hook_event_name") or default_event
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": event, "additionalContext": text}}, ensure_ascii=False))
+        sys.exit(0)
 
 
-def handle_pre(payload: dict, mode: str) -> None:
-    tool = payload.get("tool_name") or ""
-    inp = payload.get("tool_input") or {}
+def detect_platform(argv: list[str], payload: dict) -> str:
+    for i, arg in enumerate(argv):
+        if arg == "--platform" and i + 1 < len(argv):
+            return argv[i + 1].strip().lower()
+        if arg.startswith("--platform="):
+            return arg.split("=", 1)[1].strip().lower()
+    env = (os.environ.get("DEVKIT_PLATFORM") or "").strip().lower()
+    if env in PLATFORMS:
+        return env
+    if isinstance(payload.get("toolCall"), dict):
+        return "antigravity"
+    if (payload.get("hook_event_name") or "") in ("BeforeTool", "AfterTool"):
+        return "gemini"
+    return "claude"
 
-    if tool in ("Write", "Edit", "MultiEdit"):
-        raw_path = (inp.get("file_path") or inp.get("path") or "").replace("\\", "/")
+
+def extract_tool(payload: dict):
+    tc = payload.get("toolCall")
+    if isinstance(tc, dict):  # Antigravity
+        return tc.get("name") or "", tc.get("args") or {}
+    return payload.get("tool_name") or "", payload.get("tool_input") or {}
+
+
+def command_of(args: dict) -> str:
+    raw = args.get("command") or args.get("CommandLine") or args.get("cmd") or ""
+    if isinstance(raw, list):  # Codex exec-style argv, e.g. ["bash", "-lc", "mvn test"]
+        parts = [str(x) for x in raw]
+        if len(parts) >= 3 and parts[-2].lower() in ("-c", "-lc", "-command", "/c"):
+            raw = parts[-1]  # the script actually handed to the shell
+        else:
+            raw = " ".join(parts)
+    return str(raw)
+
+
+def suggested_verify(platform: str, raw_cmd: str) -> str:
+    if platform == "claude":
+        plugin_root = os.environ.get("CLAUDE_PLUGIN_ROOT") or "${CLAUDE_PLUGIN_ROOT}"
+        return f'bash "{plugin_root.replace(chr(92), "/")}/scripts/worker.sh" verify {raw_cmd.strip()}'
+    worker_py = (Path(__file__).resolve().parent / "worker.py").as_posix()
+    return f'python "{worker_py}" verify {raw_cmd.strip()}'
+
+
+def handle_pre(hook: Hook, mode: str) -> None:
+    tool, args = extract_tool(hook.payload)
+
+    if tool in WRITE_TOOLS:
+        raw_path = str(
+            args.get("file_path") or args.get("path") or args.get("Path")
+            or args.get("TargetFile") or args.get("notebook_path") or ""
+        ).replace("\\", "/")
         for pat, reason in PROTECTED_FILE_PATTERNS:
             if pat.search(raw_path):
-                block(f"{reason}（目标：{raw_path}）")
-        return
+                hook.deny(f"{reason}（目标：{raw_path}）")
+        hook.allow()
 
-    if tool != "Bash":
-        return
+    if tool not in SHELL_TOOLS:
+        hook.allow()
 
-    raw_cmd = inp.get("command") or ""
+    raw_cmd = command_of(args)
     if not raw_cmd.strip():
-        return
-    scanned = strip_heredocs(raw_cmd)
+        hook.allow()
+    scanned = strip_embedded_blocks(raw_cmd)
 
     # 1. Destructive Git / FS commands — always block unless DEVKIT_GUARD=off
-    for pat, reason in DESTRUCTIVE_BASH_PATTERNS:
+    for pat, reason in DESTRUCTIVE_CMD_PATTERNS:
         if pat.search(scanned):
-            block(reason)
+            hook.deny(reason)
 
     # 2. Unthrottled heavy build/test commands
-    if BYPASS_VERIFY_RE.search(scanned):
-        return
-    if not HEAVY_BUILD_RE.search(scanned):
-        return
+    if BYPASS_VERIFY_RE.search(scanned) or not HEAVY_BUILD_RE.search(scanned):
+        hook.allow()
 
     mem_pct, avail_gb = fast_memory_probe()
-    plugin_root = os.environ.get("CLAUDE_PLUGIN_ROOT") or "${CLAUDE_PLUGIN_ROOT}"
-    plugin_root_posix = plugin_root.replace("\\", "/")
-    suggested = f'bash "{plugin_root_posix}/scripts/worker.sh" verify {raw_cmd.strip()}'
-
+    suggested = suggested_verify(hook.platform, raw_cmd)
     high_pressure = (
         mode == "strict"
         or (mem_pct is not None and mem_pct >= HEAVY_MEM_PCT)
@@ -167,68 +274,62 @@ def handle_pre(payload: dict, mode: str) -> None:
             if mem_pct is not None
             else "当前处于严格护栏模式"
         )
-        block(
+        hook.deny(
             f"{pressure_str}，已拦截裸跑重度构建/测试以防多会话卡死或触发页面文件抖动。\n"
             f"请改走共享名额池与内存限流执行：\n  {suggested}"
         )
 
     # Low memory pressure or warn mode: non-blocking gentle nudge
-    out = {
-        "hookSpecificOutput": {
-            "hookEventName": "PreToolUse",
-            "additionalContext": (
-                "[devkit guard] 检测到裸跑重度构建/测试；多会话并行时建议经共享名额池与编译缓存运行："
-                f"`{suggested}`"
-            ),
-        }
-    }
-    print(json.dumps(out, ensure_ascii=False))
+    hook.nudge(
+        f"[devkit guard] 检测到裸跑重度构建/测试；多会话并行时建议经共享名额池与编译缓存运行：`{suggested}`",
+        "PreToolUse",
+    )
 
 
-def handle_post(payload: dict) -> None:
-    if (payload.get("tool_name") or "") != "Bash":
-        return
-    inp = payload.get("tool_input") or {}
-    cmd = inp.get("command") or ""
-    if BYPASS_VERIFY_RE.search(strip_heredocs(cmd)):
-        return
-    resp = payload.get("tool_response")
+def handle_post(hook: Hook) -> None:
+    tool, args = extract_tool(hook.payload)
+    if tool not in SHELL_TOOLS:
+        hook.allow()
+    if BYPASS_VERIFY_RE.search(strip_embedded_blocks(command_of(args))):
+        hook.allow()
+    resp = hook.payload.get("tool_response")
     text = resp if isinstance(resp, str) else json.dumps(resp or "", ensure_ascii=False)
-    if len(text) > LARGE_OUTPUT_CHARS:
-        out = {
-            "hookSpecificOutput": {
-                "hookEventName": "PostToolUse",
-                "additionalContext": (
-                    f"[devkit anti-rot] 上一条命令输出达 {len(text):,} 字符已进入主会话上下文。"
-                    "后续大范围检索或长日志请外包给 `worker.sh evidence` 或用 `tail`/`grep` 截断；"
-                    "完成当前切片后建议运行 `worker.sh ledger capsule` 并 `/clear` 保鲜上下文。"
-                ),
-            }
-        }
-        print(json.dumps(out, ensure_ascii=False))
+    if len(text) <= LARGE_OUTPUT_CHARS:
+        hook.allow()
+    hook.nudge(
+        f"[devkit anti-rot] 上一条命令输出达 {len(text):,} 字符已进入主会话上下文。"
+        "后续大范围检索或长日志请外包给 worker evidence 或用 `tail`/`grep`/`Select-Object -Last` 截断；"
+        "完成当前切片后建议运行 worker ledger capsule 并清空 / 压缩会话保鲜上下文。",
+        "PostToolUse",
+    )
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     for s in (sys.stdout, sys.stderr):
         try:
             s.reconfigure(encoding="utf-8")
         except Exception:
             pass
-    mode = (os.environ.get("DEVKIT_GUARD") or "enforce").strip().lower()
-    if mode in ("off", "0", "false", "none"):
-        return
-    phase = (sys.argv[1] if len(sys.argv) > 1 else "pre").lower()
+    argv = list(sys.argv[1:] if argv is None else argv)
+    positional = [a for i, a in enumerate(argv)
+                  if not a.startswith("--") and (i == 0 or argv[i - 1] != "--platform")]
+    phase = (positional[0] if positional else "pre").lower()
+
     raw = "" if sys.stdin.isatty() else sys.stdin.read()
-    if not raw.strip():
-        return
     try:
-        payload = json.loads(raw)
+        payload = json.loads(raw) if raw.strip() else {}
     except ValueError:
-        return
-    if phase == "pre":
-        handle_pre(payload, mode)
-    elif phase == "post":
-        handle_post(payload)
+        payload = {}
+    if not isinstance(payload, dict):
+        payload = {}
+    hook = Hook(detect_platform(argv, payload), payload)
+
+    mode = (os.environ.get("DEVKIT_GUARD") or "enforce").strip().lower()
+    if mode in ("off", "0", "false", "none") or not payload:
+        hook.allow()
+    if phase == "post":
+        handle_post(hook)
+    handle_pre(hook, mode)
 
 
 if __name__ == "__main__":

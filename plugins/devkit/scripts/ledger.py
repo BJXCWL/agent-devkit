@@ -1,11 +1,12 @@
-"""Anti-Context-Rot Task Ledger & Duration Telemetry for claude-devkit.
+"""Anti-Context-Rot Task Ledger & Duration Telemetry for agent-devkit.
 
 Maintains a cross-worktree, cross-`/clear` state machine with dual persistence AND
 per-task timing telemetry for benchmarking & optimizing completion times of similar tasks:
-  1. Canonical locked JSON state in `${XDG_STATE_HOME:-~/.local/state}/claude-devkit/ledgers/<repo-hash>.json`
+  1. Canonical locked JSON state in `${XDG_STATE_HOME:-~/.local/state}/agent-devkit/ledgers/<repo-hash>.json`
   2. Human-readable live mirror at `<worktree>/.devkit/tasks.md`, automatically added to
      `git rev-parse --git-path info/exclude` so `git status` and read-only fingerprints stay clean.
-  3. Cross-feature persistent benchmark log at `${XDG_STATE_HOME:-~/.local/state}/claude-devkit/task-metrics.jsonl`
+  3. Cross-feature persistent benchmark log at `${XDG_STATE_HOME:-~/.local/state}/agent-devkit/task-metrics.jsonl`
+     (`DEVKIT_STATE_DIR` overrides; a pre-existing legacy `claude-devkit` dir keeps being used)
      for P50/P90 duration, First-Pass Yield (FPY), queue wait, and rework overhead analysis by task kind.
 
 CLI (invoked via `bash worker.sh ledger ...`):
@@ -41,7 +42,13 @@ VALID_KINDS = ("backend", "frontend", "uiux", "bugfix", "test", "refactor", "arc
 def devkit_state_dir() -> Path:
     xdg = os.environ.get("XDG_STATE_HOME")
     base = Path(xdg) if xdg else Path.home() / ".local" / "state"
-    d = base / "claude-devkit"
+    # Shared by every agent platform; a pre-existing legacy `claude-devkit` dir keeps being used.
+    if os.environ.get("DEVKIT_STATE_DIR"):
+        d = Path(os.environ["DEVKIT_STATE_DIR"])
+    elif not (base / "agent-devkit").exists() and (base / "claude-devkit").is_dir():
+        d = base / "claude-devkit"
+    else:
+        d = base / "agent-devkit"
     d.mkdir(parents=True, exist_ok=True)
     return d
 
@@ -96,7 +103,7 @@ def ensure_git_exclude(wt: Path) -> None:
             return
         prefix = "" if (not existing or existing.endswith("\n")) else "\n"
         with open(excl, "a", encoding="utf-8") as fh:
-            fh.write(f"{prefix}# claude-devkit local task ledger mirror\n.devkit/\n")
+            fh.write(f"{prefix}# agent-devkit local task ledger mirror\n.devkit/\n")
     except (OSError, subprocess.SubprocessError):
         pass
 

@@ -9,7 +9,13 @@ PY=""
 for p in python python3; do
   if command -v "$p" >/dev/null 2>&1; then PY=$p; break; fi
 done
-export DEVKIT_SESSION="${DEVKIT_SESSION:-${CLAUDE_CODE_SESSION_ID:-}}"
+export DEVKIT_SESSION="${DEVKIT_SESSION:-${CLAUDE_CODE_SESSION_ID:-${CODEX_THREAD_ID:-${ANTIGRAVITY_CONVERSATION_ID:-}}}}"
+
+# 各平台共用的状态目录：DEVKIT_STATE_DIR 优先；旧版 claude-devkit 目录已存在且无新目录时沿用，保证多版本共用同一名额池
+state_base="${XDG_STATE_HOME:-$HOME/.local/state}"
+if [[ -n ${DEVKIT_STATE_DIR:-} ]]; then state_dir=$DEVKIT_STATE_DIR
+elif [[ ! -e $state_base/agent-devkit && -d $state_base/claude-devkit ]]; then state_dir=$state_base/claude-devkit
+else state_dir=$state_base/agent-devkit; fi
 
 # Python 起的是 Windows 进程：脚本类 CLI（agent-worker、npm 的 sh 垫片）要经 Git Bash 执行，给 Windows 路径。
 native() {
@@ -35,7 +41,7 @@ agy_cmd() {  # 输出 agy 的可执行路径（每行一个参数），没装则
 }
 
 agy_models() {  # 当前账号可用的模型 ID，缓存一天（agy models 要联网，几秒）
-  local cache="${XDG_STATE_HOME:-$HOME/.local/state}/claude-devkit/agy-models.txt"
+  local cache="$state_dir/agy-models.txt"
   if [[ -s $cache && -n $(find "$cache" -mmin -1440 2>/dev/null) ]]; then cat "$cache"; return; fi
   local list
   list=$("$@" models 2>/dev/null | awk -F'\t' 'NF >= 2 && $1 ~ /^[a-z0-9][a-z0-9.\-]*$/ {print $1}') || true

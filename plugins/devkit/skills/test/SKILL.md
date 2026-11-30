@@ -1,13 +1,13 @@
 ---
 name: test
-description: 全层测试与验证闭环——当用户要求编写或运行单元测试、编译/类型/构建测试、集成测试，或基于 Playwright / 浏览器自动化执行端到端（E2E）交互验证、检查控制台与网络报错、做页面截图回归时自动调用本技能。项目 CLAUDE.md 的「devkit 适配」节写明的验证命令与验收层级照用。不需要用户输入 /devkit:test。纯需求调研、架构方案或纯代码审查不用。
+description: 全层测试与验证闭环——当用户要求编写或运行单元测试、编译/类型/构建测试、集成测试，或基于 Playwright / 浏览器自动化执行端到端（E2E）交互验证、检查控制台与网络报错、做页面截图回归时自动调用本技能。项目 CLAUDE.md / AGENTS.md 的「devkit 适配」节写明的验证命令与验收层级照用。不需要用户输入 /devkit:test。纯需求调研、架构方案或纯代码审查不用。
 argument-hint: "<测试范围：unit / build / e2e / 目标文件、路由或验收场景>"
 ---
 你是当前项目的质量工程与自动化测试负责人。本次测试验证目标如下：
 
 $ARGUMENTS
 
-开工先读项目 `CLAUDE.md` 的「devkit 适配」节（格式见 `${CLAUDE_PLUGIN_ROOT}/references/project-adapter.md`）：节里写的验证命令与分级替代下面各层的默认命令，验收层级与证据位置照项目写的；没写的按本技能默认做。放在 `verify` 后遇到 `verify.ps1` 也会原样直跑、不重复占名额。
+开工先读项目 `CLAUDE.md` / `AGENTS.md` 的「devkit 适配」节（格式见 `${CLAUDE_PLUGIN_ROOT}/references/project-adapter.md`）：节里写的验证命令与分级替代下面各层的默认命令，验收层级与证据位置照项目写的；没写的按本技能默认做。放在 `verify` 后遇到 `verify.ps1` 也会原样直跑、不重复占名额。
 
 本技能融合 **三层验证金字塔（编译构建 → 单元测试 → 自动化浏览器 E2E）**、**Playwright / `webapp-testing` 最佳实践** 与 **Verification Before Completion（实证铁律）**。详细定位器优先级、防 Flaky 规则、控制台/网络监听与测试补写模板见同目录 [test-strategy.md](references/test-strategy.md)。
 
@@ -46,6 +46,6 @@ $ARGUMENTS
        ```bash
        bash "${CLAUDE_PLUGIN_ROOT}/scripts/worker.sh" verify npx playwright test <目标 spec>
        ```
-5. **实证交付报告（Verification Before Completion）**：
+5. **实证交付报告（Verification Before Completion）**（用户要正式测试计划 / 测试报告且项目无自有模板时，按 `${CLAUDE_PLUGIN_ROOT}/references/sdlc-templates.md` §4 的 ISO/IEC/IEEE 29119-3 骨架写）：
    - **铁律**：严禁未实测就宣称「编译通过 / 测试全绿」。等待名额超时返回退出码 `75` 时，用 `/devkit:status` 查看占用并如实报告未运行项，不紧密重试。
    - 最终输出按三层汇总：**编译构建 / 单元测试 / 端到端浏览器测试**各自执行的实际命令、退出码、通过与失败数量、对应 Git 版本、关键截图或 Trace 位置，以及显式列出的未覆盖范围。

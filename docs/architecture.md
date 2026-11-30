@@ -1,19 +1,19 @@
-# Claude DevKit 工程理论与 Harness 架构设计
+# Agent DevKit 工程理论与 Harness 架构设计
 
 > **核心公式**：$\text{Production Agent} = \text{Model（概率推理大脑）} + \text{Harness（确定性软件脚手架）}$
 >
-> 当大模型生成代码的边际成本趋近于零，研发瓶颈便从 **「如何写出代码」** 转移到了 **「意图规约、上下文防衰减、异构交叉验证与本机资源确定性管控」**。`claude-devkit` 将业界前沿的 Agent 工程理论落地为一套轻量、零第三方依赖的 Claude Code 原生插件。
+> 当大模型生成代码的边际成本趋近于零，研发瓶颈便从 **「如何写出代码」** 转移到了 **「意图规约、上下文防衰减、异构交叉验证与本机资源确定性管控」**。`agent-devkit` 将业界前沿的 Agent 工程理论落地为一套轻量、零第三方依赖、同时适配 Claude Code / ZCode / Codex / Gemini CLI / Antigravity / DeepSeek Harness 的多平台工程套件。
 
 ---
 
 ## 一、六大理论支柱与落地映射
 
-| 理论支柱 | 解决的核心失效模式 | `claude-devkit` 工程落点 |
+| 理论支柱 | 解决的核心失效模式 | `agent-devkit` 工程落点 |
 | :--- | :--- | :--- |
 | **1. Harness Engineering**<br>*(Guides × Sensors)* | 仅靠提示词劝导模型，上下文变长后频发越权改文件或裸跑重编译拖死宿主机 | **前馈 Guides**（8 个 SDLC 技能 + 5 层项目规则融合）+ **反馈 Sensors**（`hooks/hooks.json` + `guard.py` 确定性拦截层 + `capacity.py` 负载门禁） |
 | **2. Context Engineering**<br>*(Progressive Disclosure)* | 一次性塞入全部规范与工具导致注意力稀释（Lost-in-the-Middle）与重复计费 | **三层渐进式披露**：L1 Frontmatter（~80 tokens 精准正负触发）→ L2 `SKILL.md`（< 90 行主干步骤）→ L3 `references/` 与可执行 `scripts/*.py`（常驻 0 token） |
 | **3. Anti-Context-Rot Loop**<br>*(Fresh-Context / Ralph 模式)* | 多切片大需求在单一长会话内堆积数万字符日志，模型遗忘早期契约且不敢 `/clear` | **双落点任务切片账本（`ledger.py`）**：状态真源 + 项目内 `.devkit/tasks.md` 镜像（自动写入 `.git/info/exclude`），随时导出 **≤ 25 行续做胶囊** 跨 `/clear` 秒级接力 |
-| **4. Orchestrator-Workers**<br>*(薄中枢 × 厚执行)* | 让昂贵的主控模型既做架构又搜全仓、改样板代码、吃上千行报错堆栈 | **Claude 仅掌管意图、契约与终审**；摸底/看图走 `worker.sh evidence`（`agy`），编码/测试走 `worker.sh implement`（`Codex → Gemini → Kimi → DeepSeek`），强制 ≤ 30 行压缩回报 |
+| **4. Orchestrator-Workers**<br>*(薄中枢 × 厚执行)* | 让昂贵的主控模型既做架构又搜全仓、改样板代码、吃上千行报错堆栈 | **主会话（Claude Code / Codex / Gemini 等任一平台）仅掌管意图、契约与终审**；摸底/看图走 `worker.sh evidence`（`agy`），编码/测试走 `worker.sh implement`（`Codex → Gemini → Kimi → DeepSeek`），强制 ≤ 30 行压缩回报 |
 | **5. Adversarial Verification**<br>*(反「自己批改自己作业」)* | 同一上下文既写代码又自审，产生强烈确认偏误与静默吞错漏检 | **双阶对抗审查（`/devkit:review`）**：先过 **Stage 1 规格与越界门**，再以攻击者视角跑 **Stage 2 故障注入四问**，配合 `ocr` 与异构模型交叉挑刺 + 置信度 ≥ 80 降噪 |
 | **6. Compound Engineering**<br>*(双向 Taste × 高信号复利)* | 每次踩坑随会话结束清零，或盲目往 `CLAUDE.md` 堆流水账造成新噪音 | **双向 Taste 校准**（学习个人品味 + 触红线时 Respect → Contrast → Co-Decide 抬升上限）+ **高信号 Compound Codify**（仅在返工 ≥ 2 次或查出隐式耦合时提议 1 行规则归档） |
 
@@ -29,7 +29,7 @@ flowchart TB
         H3["视觉原型悬停标注 & 原地改字<br/>(/devkit:uiux + /devkit:brief)"]
     end
 
-    subgraph HARNESS["Claude DevKit 确定性脚手架 (Harness Layer)"]
+    subgraph HARNESS["Agent DevKit 确定性脚手架 (Harness Layer)"]
         direction LR
         G["原生 Hooks 守卫<br/>guard.py (<25ms)<br/>阻断毁灭命令 / 重编译引流"]
         L["抗腐烂切片账本<br/>ledger.py + .devkit/tasks.md<br/>≤25行跨 /clear 续做胶囊"]

@@ -1,13 +1,13 @@
 ---
 name: debug
-description: 系统化 Bug 排查与根因修复——当用户报告程序报错、崩溃、回归缺陷、测试失败、界面异常、性能劣化或偶现问题，需要定位根因、最小修复并补充防回归测试时自动调用本技能。项目 CLAUDE.md 的「devkit 适配」节写明的缺陷方案门、假线索目录、验证与合并验收照用。不需要用户输入 /devkit:debug。全新功能需求或纯代码审查不用。
+description: 系统化 Bug 排查与根因修复——当用户报告程序报错、崩溃、回归缺陷、测试失败、界面异常、性能劣化或偶现问题，需要定位根因、最小修复并补充防回归测试时自动调用本技能。项目 CLAUDE.md / AGENTS.md 的「devkit 适配」节写明的缺陷方案门、假线索目录、验证与合并验收照用。不需要用户输入 /devkit:debug。全新功能需求或纯代码审查不用。
 argument-hint: "<报错日志、复现步骤、缺陷现象或工单描述>"
 ---
 你是当前项目的缺陷诊断与系统化调试负责人。待排查问题如下：
 
 $ARGUMENTS
 
-开工先读项目 `CLAUDE.md` 的「devkit 适配」节（格式见 `${CLAUDE_PLUGIN_ROOT}/references/project-adapter.md`）：节里写了的环节（排查假线索目录、缺陷方案与审核门、验证、审查、合并验收、汇报）按项目写的执行，没写的按本技能默认做；项目的事实类技能照常加载。
+开工先读项目 `CLAUDE.md` / `AGENTS.md` 的「devkit 适配」节（格式见 `${CLAUDE_PLUGIN_ROOT}/references/project-adapter.md`）：节里写了的环节（排查假线索目录、缺陷方案与审核门、验证、审查、合并验收、汇报）按项目写的执行，没写的按本技能默认做；项目的事实类技能照常加载。
 
 本技能严格执行 **Systematic Debugging（系统化调试）** 与 **Verification Before Completion（完成前实证）** 铁律：**没有稳定复现不猜因，没有实证根因不改码，没有最终实测不宣称已修复**。
 
@@ -42,4 +42,4 @@ $ARGUMENTS
    - 读取真实 diff，核对修复是否直击根因、是否引入副作用或遗漏边界。
    - 在最终代码版本上重新运行复现用例与受影响回归测试（`bash "${CLAUDE_PLUGIN_ROOT}/scripts/worker.sh" verify <测试命令>`），**严禁凭推理宣称已修复**（等待名额超时返回退出码 `75` 时用 `/devkit:status` 查看占用，不紧密重试）。
    - 交付前记录结论 `agent-worker --verdict <任务号> 通过|返工 "一句话"`，必要时补跑 `agent-worker --review <工作树> [基线分支]`。
-   - 最终汇报必须包含：**根因结论**、**修复改动**、**新增回归测试**、**复现前后实测对比**，以及一句话**防复发要点**；若根因属于文档未记载的跨模块隐式耦合或静默失败陷阱，按 `${CLAUDE_PLUGIN_ROOT}/references/taste-loop.md` §4（Compound Codify）提议追加 1 行铁律至最近 `CLAUDE.md` 或记入 `worker.sh ledger fact`。
+   - 最终汇报必须包含：**根因结论**、**修复改动**、**新增回归测试**、**复现前后实测对比**，以及一句话**防复发要点**；若根因属于文档未记载的跨模块隐式耦合或静默失败陷阱，按 `${CLAUDE_PLUGIN_ROOT}/references/taste-loop.md` §4（Compound Codify）提议追加 1 行铁律至最近 `CLAUDE.md` / `AGENTS.md` 或记入 `worker.sh ledger fact`。

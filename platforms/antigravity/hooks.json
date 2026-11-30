@@ -1,0 +1,25 @@
+{
+  "devkit-route": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "python -X utf8 scripts/route.py --platform antigravity",
+        "timeout": 5
+      }
+    ]
+  },
+  "devkit-guard": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command|write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python -X utf8 scripts/guard.py pre --platform antigravity",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

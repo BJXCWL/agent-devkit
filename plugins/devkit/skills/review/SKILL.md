@@ -3,7 +3,7 @@ name: review
 description: 双阶对抗式独立代码审查——开发交付前或用户要求审查当前工作区改动、某个提交或分支时，自动调用本技能：先过规格与越界门，再按对抗破防视角、静默失败猎手与置信度 ≥80 降噪审查真实 diff，结合 agent-worker --review 异构交叉验证；项目「devkit 适配」节的审查命令一并跑。不需要用户输入 /devkit:review。需动手改代码或修未知报错不用。
 argument-hint: "[目标提交、分支或验收条件]"
 ---
-审查目标为 $ARGUMENTS（自动触发时为本次开发的改动）。先读项目 `CLAUDE.md` 的「devkit 适配」节（格式见 `${CLAUDE_PLUGIN_ROOT}/references/project-adapter.md`）：节里写的审查命令、档位和机检照跑，结论与本技能五轴合并输出；节里没写的按本技能默认做。若本机存在 Taste 档案，按 `${CLAUDE_PLUGIN_ROOT}/references/taste-loop.md` 兼顾用户关注点与工程硬红线校准。默认审查当前工作区的暂存、未暂存变更和任务相关新增文件；若指定提交或分支，先解析目标并核对比较基线。
+审查目标为 $ARGUMENTS（自动触发时为本次开发的改动）。先读项目 `CLAUDE.md` / `AGENTS.md` 的「devkit 适配」节（格式见 `${CLAUDE_PLUGIN_ROOT}/references/project-adapter.md`）：节里写的审查命令、档位和机检照跑，结论与本技能五轴合并输出；节里没写的按本技能默认做。若本机存在 Taste 档案，按 `${CLAUDE_PLUGIN_ROOT}/references/taste-loop.md` 兼顾用户关注点与工程硬红线校准。默认审查当前工作区的暂存、未暂存变更和任务相关新增文件；若指定提交或分支，先解析目标并核对比较基线。
 
 本技能融合 **Two-Stage Adversarial Review（规格门 → 对抗破防双阶审查）**、**Silent Failure Hunter（静默失败猎手）** 与 **Confidence Scoring ≥ 80 高信噪比过滤**，且**全程只读，保持工作区原有改动**。详细标尺见同目录 [review-rubric.md](references/review-rubric.md)。
 
@@ -15,7 +15,7 @@ argument-hint: "[目标提交、分支或验收条件]"
      - **正确性与静默失败**：并发竞态、重试幂等、半截失败回滚，以及**被吞掉的异常、空 `catch`、虚假 fallback、忽略错误返回值**；
      - **类型契约、安全与性能**：不变量弱化（`any`/强转）、越权/注入/敏感泄露、N+1 查询、无界内存或锁竞争；
      - **测试真实性（Test Analyzer）**：是否验证了真实行为与故障边界（拒绝只测 Mock 走过场）；
-     - **简洁度与项目规范**：过度抽象、重复判断或违背 `CLAUDE.md` 既有约定。
+     - **简洁度与项目规范**：过度抽象、重复判断或违背 `CLAUDE.md` / `AGENTS.md` 既有约定。
 3. **获取独立第二意见与深度查证**：
    - 放 `run_in_background` 运行 `agent-worker --review <工作树> [基线分支] ["关注点"]`（默认委托 `ocr` 独立审查），获取不受当前上下文偏见影响的审查意见，逐条对照源码核实后再决定采纳或驳回。
    - 需要跨模块兼容推理或核查截图/设计稿时，从项目目录调用只读查证（复杂问题可设 `DEVKIT_AGY_MODEL=deep`）：

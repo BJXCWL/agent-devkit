@@ -29,7 +29,7 @@ class CapacityTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
-        self.state = self.root / "state/claude-devkit"
+        self.state = self.root / "state/agent-devkit"
         self.state.mkdir(parents=True)
         self.env = dict(os.environ, XDG_STATE_HOME=str(self.state.parent))
         self.env.pop("DEVKIT_ACTIVE_JOB", None)

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Deterministic effect-boundary guard invoked by Claude Code PreToolUse / PostToolUse hooks.
+# Deterministic effect-boundary guard for Bash-based hosts (Claude Code / ZCode); delegates to guard.py.
 set -uo pipefail
 
 [[ "${DEVKIT_GUARD:-enforce}" == "off" || "${DEVKIT_GUARD:-enforce}" == "0" ]] && exit 0

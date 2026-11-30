@@ -1,11 +1,23 @@
-"""UserPromptSubmit hook: route a natural-language request to the matching devkit skill.
+"""Prompt-routing hook: route a natural-language request to the matching devkit skill.
 
-Skill descriptions can get truncated when the session's skill listing exceeds its budget,
-so auto-triggering by description alone is unreliable. This hook classifies the prompt with
-deterministic keyword rules (stdlib only, <10ms) and injects a one-line hint naming the skill.
-No match, slash commands and prompts that already name a devkit skill produce no output.
+One script serves every supported agent platform. Skill descriptions can get truncated when a
+session's skill listing exceeds its budget, so auto-triggering by description alone is
+unreliable. This hook classifies the prompt with deterministic keyword rules (stdlib only,
+<10ms) and injects a one-line hint naming the skill.
+
+Platform dialects (pick with `--platform`, or let the payload shape decide):
+  claude / zcode   UserPromptSubmit, stdin {"prompt"}, skill referenced as `devkit:<name>`
+  codex / dsh      UserPromptSubmit, stdin {"prompt"}, skill referenced as `devkit-<name>`
+  gemini           BeforeAgent,      stdin {"prompt"}, skill referenced as `devkit-<name>`
+  antigravity      PreInvocation,    stdin {"lastUserInput", "invocationNum"}, JSON always on stdout
+
+No match, slash commands and prompts that already name a devkit skill produce no hint
+(an empty `{}` for Antigravity, nothing for the others). Escape hatch: DEVKIT_ROUTE=off.
 """
+from __future__ import annotations
+
 import json
+import os
 import re
 import sys
 
@@ -21,6 +33,9 @@ RULES = [
     ("uiux", "界面设计", [
         (r"设计稿|视觉|UI|UX|样式|配色|布局|交互稿|原型图?|暗色|深色模式|响应式|移动端适配|设计系统|组件库", 2),
         (r"页面设计|界面|美化|好看", 1),
+    ]),
+    ("diagram", "画图", [
+        (r"架构图|拓扑图|部署图|流程图|泳道图|示意图|C4 ?(图|模型)|画(一|个|张|幅)?.{0,10}图|可编辑.{0,6}图|diagram", 2),
     ]),
     ("architect", "技术方案", [
         (r"技术方案|架构|选型|ADR|权衡|拆分模块|服务拆分|迁移(方案|策略)|回滚策略|数据模型|接口契约", 2),
@@ -41,10 +56,15 @@ RULES = [
 ]
 COMPILED = [(skill, label, [(re.compile(p, re.I), w) for p, w in pats]) for skill, label, pats in RULES]
 
+PLATFORMS = ("claude", "zcode", "codex", "gemini", "antigravity", "dsh")
+# Claude-plugin hosts namespace skills as `<plugin>:<skill>`; everyone else installs flat `devkit-<skill>`.
+NAMESPACED = {"claude", "zcode"}
+DEFAULT_EVENT = {"gemini": "BeforeAgent"}
+
 
 def classify(prompt: str):
     text = (prompt or "").strip()
-    if len(text) < 4 or text.startswith("/") or re.search(r"devkit:\w+", text):
+    if len(text) < 4 or text.startswith("/") or re.search(r"devkit[-:]\w+", text, re.I):
         return None
     best = None
     for rank, (skill, label, pats) in enumerate(COMPILED):
@@ -54,29 +74,73 @@ def classify(prompt: str):
     return best and (best[2], best[3])
 
 
-def main() -> None:
+def detect_platform(argv: list[str], payload: dict) -> str:
+    for i, arg in enumerate(argv):
+        if arg == "--platform" and i + 1 < len(argv):
+            return argv[i + 1].strip().lower()
+        if arg.startswith("--platform="):
+            return arg.split("=", 1)[1].strip().lower()
+    env = (os.environ.get("DEVKIT_PLATFORM") or "").strip().lower()
+    if env in PLATFORMS:
+        return env
+    if "lastUserInput" in payload or "invocationNum" in payload:
+        return "antigravity"
+    if (payload.get("hook_event_name") or "") == "BeforeAgent":
+        return "gemini"
+    return "claude"
+
+
+def skill_ref(platform: str, skill: str) -> str:
+    return f"devkit:{skill}" if platform in NAMESPACED else f"devkit-{skill}"
+
+
+def hint(platform: str, skill: str, label: str) -> str:
+    verb = "先调用 Skill" if platform in NAMESPACED else "请先读取并遵循技能"
+    return (
+        f"[devkit route] 这条请求像「{label}」：{verb} `{skill_ref(platform, skill)}`，"
+        "项目 CLAUDE.md / AGENTS.md 有「devkit 适配」节的照它的命令和门走。只是提问、闲聊或判断不符时忽略本提示。"
+    )
+
+
+def render(platform: str, payload: dict, msg: str | None) -> str:
+    if platform == "antigravity":
+        if not msg:
+            return "{}"
+        return json.dumps({"injectSteps": [{"systemMessage": {"systemMessage": msg}}]}, ensure_ascii=False)
+    if not msg:
+        return ""
+    event = payload.get("hook_event_name") or DEFAULT_EVENT.get(platform, "UserPromptSubmit")
+    return json.dumps({"hookSpecificOutput": {"hookEventName": event, "additionalContext": msg}}, ensure_ascii=False)
+
+
+def main(argv: list[str] | None = None) -> None:
     try:
         sys.stdout.reconfigure(encoding="utf-8")
     except Exception:
         pass
+    argv = list(sys.argv[1:] if argv is None else argv)
     raw = "" if sys.stdin.isatty() else sys.stdin.read()
     try:
         payload = json.loads(raw) if raw.strip() else {}
     except ValueError:
-        return
-    hit = classify(payload.get("prompt") or "")
-    if not hit:
-        return
-    skill, label = hit
-    print(json.dumps({
-        "hookSpecificOutput": {
-            "hookEventName": "UserPromptSubmit",
-            "additionalContext": (
-                f"[devkit route] 这条请求像「{label}」：先调用 Skill `devkit:{skill}`，"
-                "项目 CLAUDE.md 有「devkit 适配」节的照它的命令和门走。只是提问、闲聊或判断不符时忽略本提示。"
-            ),
-        }
-    }, ensure_ascii=False))
+        payload = {}
+    if not isinstance(payload, dict):
+        payload = {}
+    platform = detect_platform(argv, payload)
+
+    msg = None
+    off = (os.environ.get("DEVKIT_ROUTE") or "on").strip().lower() in ("off", "0", "false", "none")
+    inv_num = payload.get("invocationNum")
+    # Antigravity re-fires PreInvocation on every tool-loop step; only hint on the first one.
+    first_invocation = not (isinstance(inv_num, int) and inv_num > 1)
+    if not off and first_invocation:
+        hit = classify(payload.get("lastUserInput") or payload.get("prompt") or "")
+        if hit:
+            msg = hint(platform, *hit)
+
+    out = render(platform, payload, msg)
+    if out:
+        print(out)
 
 
 if __name__ == "__main__":

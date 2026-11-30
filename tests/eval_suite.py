@@ -1,4 +1,4 @@
-"""12-Factor Golden Evaluation & Hygiene Suite for claude-devkit (offline, stdlib-only).
+"""12-Factor Golden Evaluation & Hygiene Suite for agent-devkit (offline, stdlib-only).
 
 Verifies four harness invariants on every change:
   1. Progressive Disclosure Budget Gate: valid hooks.json schema, concise L1 descriptions with
@@ -56,7 +56,7 @@ def test_progressive_disclosure_and_hooks_schema() -> None:
     # 2. L1 / L2 token & line budget across all skills
     skills_dir = PLUGIN / "skills"
     skill_files = sorted(skills_dir.glob("*/SKILL.md"))
-    assert len(skill_files) == 8, f"预期 8 个技能，实际 {len(skill_files)}"
+    assert len(skill_files) == 9, f"预期 9 个技能，实际 {len(skill_files)}"
     neg_markers = ("不用", "先用", "仅用于", "不适用")
     for sf in skill_files:
         raw = sf.read_text(encoding="utf-8")
