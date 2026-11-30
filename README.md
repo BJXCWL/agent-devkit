@@ -107,7 +107,7 @@ Claude DevKit 内置了 [handoff-protocol.md](plugins/devkit/references/handoff-
 
 ## 全生命周期技能矩阵
 
-插件内置 **8 个自动触发技能（7 阶段 SDLC + 1 个 Taste 进化）** 与 **4 个运维评审命令（Commands）**。在 Git 仓库中直接用自然语言提出对应诉求即可自动匹配，也可随时通过斜杠命令显式调用：
+插件内置 **8 个自动触发技能（7 阶段 SDLC + 1 个 Taste 进化）** 与 **4 个运维评审命令（Commands）**。直接用自然语言提出对应诉求即可自动匹配（`UserPromptSubmit` 钩子 `route.py` 按关键词判断环节并提示调用对应技能，技能清单说明被截断时也能路由），也可随时通过斜杠命令显式调用：
 
 | 阶段 | 技能 / 命令 | 触发方式 | 核心最佳实践（融合业界标杆） | 关键产出物 | 底层调用与模型策略 |
 | :--- | :--- | :---: | :--- | :--- | :--- |
@@ -319,7 +319,7 @@ claude-devkit/
 │       ├── .claude-plugin/
 │       │   └── plugin.json           # devkit 插件元信息（v0.7.0）
 │       ├── hooks/
-│       │   └── hooks.json            # PreToolUse / PostToolUse 原生确定性护栏注册
+│       │   └── hooks.json            # UserPromptSubmit 技能自动路由注册
 │       ├── commands/
 │       │   ├── adapt.md                           # /devkit:adapt 扫描已有规则并生成最小适配草稿
 │       │   ├── brief.md                           # /devkit:brief 生成架构 + 原型单文件 HTML 评审台
@@ -333,6 +333,7 @@ claude-devkit/
 │       ├── scripts/
 │       │   ├── capacity.py                        # 系统负载采样、三通道名额池、共享缓存与进程树托管
 │       │   ├── guard.py / guard.sh                # 毫秒级确定性安全阻断与高内存重编译引流守卫
+│       │   ├── route.py                           # 按用户请求关键词路由到 discover/architect/uiux/dev/debug/test/review
 │       │   ├── ledger.py                          # 跨 /clear 任务切片账本与 .devkit/tasks.md 镜像同步
 │       │   ├── review_board.py                    # 单文件 HTML 架构 + 原型双模评审与 Delta 生成器
 │       │   └── worker.sh                          # 统一调度入口（doctor/status/ledger/clean/brief/verify/implement/evidence）
