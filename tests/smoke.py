@@ -45,6 +45,10 @@ AGY_FIXTURE = "#!/usr/bin/env bash\n" + """if [[ "$1" == models ]]; then
   echo "Fetching available models..."
 """ + "".join(f"  printf '{m}\\tdisplay name\\n'\n" for m in AGY_MODELS) + """  exit 0
 fi
+if [[ -n "$FIXTURE_AGY_DENY" ]]; then
+  echo 'jetski: no output produced — a tool required the "read_file" permission that headless mode cannot prompt for, so it was auto-denied.' >&2
+  exit 0
+fi
 """ + FIXTURE.split("\n", 1)[1]
 
 with tempfile.TemporaryDirectory() as tmp:
@@ -121,8 +125,21 @@ with tempfile.TemporaryDirectory() as tmp:
         assert result.returncode == 0, result.stderr
         args, stdin, _ = json.loads(result.stdout)
         assert args[0] == "--print" and task in args[1] and stdin == ""
-        assert args[2:] == ["--mode", "plan", "--output-format", "text", "--model", model], (want, args)
+        assert args[2:7] == ["--mode", "plan", "--sandbox", "--output-format", "text"], (want, args)
+        assert args[7] == "--settings" and args[8].endswith("agy-readonly.json"), args
+        assert args[9:] == ["--model", model], (want, args)
         assert f"查证模型：{model}" in result.stderr, result.stderr
+    # 放行规则：读类工具 + 命令；不放行写文件、编辑类工具
+    allow = json.loads((plugin / "scripts/agy-readonly.json").read_text(encoding="utf-8"))["permissions"]["allow"]
+    assert "read_file(*)" in allow and "command(*)" in allow
+    assert not [r for r in allow if "write" in r or "edit" in r or "replace" in r], allow
+    # agy 被拒权限空跑（退出码 0、只在错误输出打 no output produced）：改走 agent-worker --plan
+    result = run("evidence", enable=("agy",), FIXTURE_AGY_DENY="1")
+    assert result.returncode == 0 and "因权限被拒" in result.stderr, result
+    assert json.loads(result.stdout.strip().splitlines()[-1])[0][0] == "--plan", result.stdout
+    # 查证可在非 Git 目录运行（多仓项目组根）；实现仍要求 Git 工作区
+    result = run("evidence", cwd=root)
+    assert result.returncode == 0 and json.loads(result.stdout)[0][0] == "--plan", result
     assert cache.read_text().split() == AGY_MODELS
     # 不在 agy models 列表里的 ID 也原样传（列表会落后，认不认由 agy 自己报）
     result = run("evidence", enable=("agy",), DEVKIT_AGY_MODEL="claude-sonnet-5-5")

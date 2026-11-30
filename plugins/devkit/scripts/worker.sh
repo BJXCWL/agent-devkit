@@ -144,7 +144,11 @@ case "$action" in
 esac
 [[ -n $PY ]] || die '找不到 python。' 127
 need git
-repo=$(git rev-parse --show-toplevel 2>/dev/null) || die '请在目标 Git 工作区内运行。'
+# 实现必须在 Git 工作区；查证只读，可在非 Git 目录（如多仓的项目组根）运行
+if ! repo=$(git rev-parse --show-toplevel 2>/dev/null); then
+  [[ "$action" == evidence ]] || die '请在目标 Git 工作区内运行。'
+  repo=$(pwd)
+fi
 cd "$repo"
 [[ ! -t 0 ]] || die '请通过标准输入提供任务单。'
 brief=$(cat)
@@ -187,6 +191,18 @@ if [[ $gemini_ok == 1 && ${#ag[@]} -gt 0 ]]; then
   model=$(agy_resolve "${ag[@]}") || exit $?
   model_args=()
   if [[ -n $model ]]; then model_args+=(--model "$model"); echo "查证模型：$model" >&2; fi
-  exec "$PY" "$runner" evidence "${ag[@]}" --print "$prompt" --mode plan --output-format text "${model_args[@]}" </dev/null
+  # 无人值守的 agy 不能弹权限确认，读文件、跑命令会被自动拒绝而空跑。
+  # agy 的命令规则带参数时只认逐字全等（通配符一律判 unallowed_subcommand_flag），只能整体放行命令；
+  # 写入靠计划模式（改动前要批准，无人批准即不执行）和 --sandbox 兜住。
+  settings=$(cygpath -w "$(dirname "${BASH_SOURCE[0]}")/agy-readonly.json")
+  rc=0
+  out=$("$PY" "$runner" evidence "${ag[@]}" --print "$prompt" --mode plan --sandbox --output-format text --settings "$settings" "${model_args[@]}" </dev/null 2>&1) || rc=$?
+  printf '%s\n' "$out"
+  # agy 被拒权限时退出码仍是 0、只在错误输出打一行 "no output produced"：当失败处理，改走 agent-worker --plan
+  if [[ $rc == 0 && ( $out == *"no output produced"* || -z ${out//[[:space:]]/} ) ]]; then
+    echo '查证：agy 因权限被拒或空交回，改用 agent-worker --plan' >&2
+    exec "$PY" "$runner" evidence "${cw[@]}" "${task_args[@]}" --plan "$repo_w" "$prompt" </dev/null
+  fi
+  exit $rc
 fi
 exec "$PY" "$runner" evidence "${cw[@]}" "${task_args[@]}" --plan "$repo_w" "$prompt" </dev/null
