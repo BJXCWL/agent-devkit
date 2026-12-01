@@ -11,13 +11,16 @@ import time
 from pathlib import Path
 
 import hashlib
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "plugins/devkit/scripts"))
+import worker as _devkit_worker
 BIN = Path(os.environ.get("AW_BIN") or Path.home() / ".local/bin")   # AW_BIN 指向暂存目录时先测新版再上线
 WORKER = BIN / "agent-worker"
 ROUTE = BIN / "agent-worker-route.py"
 LIVE_REG = json.loads((BIN / "agent-worker.json").read_text(encoding="utf-8"))
 SETTINGS = Path.home() / ".claude/settings.json"
 SETTINGS_HASH = hashlib.sha256(SETTINGS.read_bytes()).hexdigest() if SETTINGS.exists() else None
-BASH = os.environ.get("DEVKIT_BASH") or shutil.which("bash")
+BASH = os.environ.get("DEVKIT_BASH") or _devkit_worker.find_git_bash() or shutil.which("bash")
 assert WORKER.exists() and ROUTE.exists(), "没找到 ~/.local/bin/agent-worker"
 
 FAKE_KIMI = """#!/usr/bin/env bash

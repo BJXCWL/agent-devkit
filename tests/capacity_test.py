@@ -12,10 +12,12 @@ import unittest
 from unittest.mock import patch
 
 scripts = Path(__file__).resolve().parents[1] / "plugins/devkit/scripts"
+sys.path.insert(0, str(scripts))
+import worker as _devkit_worker
 spec = importlib.util.spec_from_file_location("capacity", scripts / "capacity.py")
 capacity = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(capacity)
-BASH = os.environ.get("DEVKIT_BASH") or shutil.which("bash")
+BASH = os.environ.get("DEVKIT_BASH") or _devkit_worker.find_git_bash() or shutil.which("bash")
 PY = sys.executable
 WORKER = [BASH, str(scripts / "worker.sh")]
 

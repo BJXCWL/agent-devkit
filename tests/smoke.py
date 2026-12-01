@@ -7,8 +7,11 @@ import tempfile
 import time
 from pathlib import Path
 
+import sys
 ROOT = Path(__file__).resolve().parents[1]
-BASH = os.environ.get("DEVKIT_BASH") or shutil.which("bash")
+sys.path.insert(0, str(ROOT / "plugins/devkit/scripts"))
+import worker as _devkit_worker
+BASH = os.environ.get("DEVKIT_BASH") or _devkit_worker.find_git_bash() or shutil.which("bash")
 assert BASH and "system32" not in BASH.lower(), "需要 Git Bash，不是 WSL 的 bash：设置 DEVKIT_BASH"
 catalog = json.loads((ROOT / ".claude-plugin/marketplace.json").read_text(encoding="utf-8"))
 entry, = catalog["plugins"]

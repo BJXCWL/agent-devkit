@@ -187,7 +187,7 @@ if [[ "$action" == implement ]]; then
     fi
   fi
   if [[ "$has_gate" == 1 ]]; then
-    instruction="测试优先用单 worker 参数（如 jest --runInBand、vitest run --maxWorkers=1）跑受影响的聚焦单测与 lint 即可，不要在内部重复跑整套 verify.ps1 / 全量 typecheck（交回后外层 .devkit-check 自检闸门会自动统一校验，避免重复耗时）。复用本工作树已在运行的开发服务。交回严格精简（≤30行）：起止代码版本、改动文件清单（每文件1行）、聚焦自测命令与退出码摘要、剩余风险，勿贴全量源码或长日志。"
+    instruction="测试优先用单 worker 参数（如 jest --runInBand、vitest run --maxWorkers=1）跑受影响的聚焦单测与 lint 即可，不要在内部重复跑整套 verify.ps1 / 全量 typecheck（交回后外层 .devkit-check 自检闸门会自动统一校验，避免重复耗时）。聚焦测试直接同步跑完或等结束通知，不要反复轮询日志唤醒上下文。复用本工作树已在运行的开发服务。交回严格精简（≤30行）：起止代码版本、改动文件清单（每文件1行）、聚焦自测命令与退出码摘要、剩余风险，勿贴全量源码或长日志。"
   else
     instruction="测试优先用项目现有入口和单 worker 参数（如 jest --runInBand、vitest run --maxWorkers=1、playwright test --workers=1）；项目规定了验证脚本的用它。复用本工作树已在运行的开发服务。交回前自行跑通验收测试；交回严格精简（≤30行）：起止代码版本、改动文件清单（每文件1行）、自测命令与退出码摘要、剩余风险，勿贴全量源码或长日志。"
   fi
