@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+import json
 import os
 import shutil
 import subprocess
@@ -44,6 +45,58 @@ IMPLEMENT_INSTRUCTION = (
     "交回前自行跑通验收测试；交回严格精简（≤30行）：起止代码版本、改动文件清单（每文件1行）、"
     "自测命令与退出码摘要、剩余风险，勿贴全量源码或长日志。"
 )
+
+IMPLEMENT_INSTRUCTION_WITH_GATE = (
+    "测试优先用单 worker 参数（如 jest --runInBand、vitest run --maxWorkers=1）跑受影响的聚焦单测与 lint 即可，"
+    "不要在内部重复跑整套 verify.ps1 / 全量 typecheck（交回后外层 .devkit-check 自检闸门会自动统一校验，避免重复耗时）。"
+    "复用本工作树已在运行的开发服务。交回严格精简（≤30行）：起止代码版本、改动文件清单（每文件1行）、"
+    "聚焦自测命令与退出码摘要、剩余风险，勿贴全量源码或长日志。"
+)
+
+NON_CODEX_MODEL_PREFIXES = ("claude", "gemini", "kimi", "k2", "k3", "deepseek", "gpt-oss")
+VALID_TIERS = {"quick", "default", "deep", "visual", "review", "plan"}
+
+
+def has_devkit_check(work_dir: str) -> bool:
+    env_check = (os.environ.get("DEVKIT_CHECK") or "").strip()
+    if env_check == "-":
+        return False
+    if env_check:
+        return True
+    cur = Path(work_dir).resolve()
+    for p in (cur, *cur.parents):
+        chk = p / ".devkit-check"
+        if chk.is_file():
+            try:
+                for ln in chk.read_text(encoding="utf-8", errors="replace").splitlines():
+                    s = ln.strip()
+                    if s and not s.startswith("#"):
+                        return True
+            except OSError:
+                return False
+            return False
+    return False
+
+
+def _enforce_host_dispatch_policy(action: str, executor: str, model: str) -> str:
+    """Antigravity (agy) host policy: dispatch to Codex only; forbid Claude and nested agy/Gemini."""
+    if current_platform() != "antigravity":
+        return executor
+    ex = (executor or "").strip().lower()
+    if ex and ex not in ("auto", "codex"):
+        die(
+            f"当前宿主为 Antigravity（agy）：禁止将 {action} 派工给 {executor}（不能派给 Claude 或嵌套 agy/Gemini），只能派给 Codex。",
+            2,
+        )
+    mod = (model or "").strip().lower()
+    if mod and mod not in VALID_TIERS:
+        head = mod.split("/", 1)[0]
+        if mod.startswith(NON_CODEX_MODEL_PREFIXES) or head.startswith(NON_CODEX_MODEL_PREFIXES):
+            die(
+                f"当前宿主为 Antigravity（agy）：禁止指定非 Codex 模型 `{model}`（不能派给 Claude 或嵌套 agy/Gemini），只能派给 Codex。",
+                2,
+            )
+    return "codex"
 
 EVIDENCE_PREFIX = (
     "你是只读调查员。根据任务打开指定材料。只返回精炼结论、精确文件:行号、复现步骤与证据缺口"
@@ -173,6 +226,19 @@ def run_passthru(argv: list[str], cwd: str | None = None, env: dict[str, str] | 
     return proc.returncode
 
 
+def _installed_bundle_platform() -> str:
+    """When invoked from an installed platform bundle (e.g. ~/.gemini/config/plugins/devkit)
+    via a child shell or MCP server that strips host env vars, read `.agent-devkit.json`."""
+    marker = SCRIPTS_DIR.parent / ".agent-devkit.json"
+    if not marker.is_file():
+        return ""
+    try:
+        plat = str(json.loads(marker.read_text(encoding="utf-8")).get("platform") or "").strip().lower()
+    except (OSError, ValueError):
+        return ""
+    return plat if plat in ("antigravity", "gemini") else ""
+
+
 def current_platform() -> str:
     explicit = (os.environ.get("DEVKIT_PLATFORM") or "").strip().lower()
     if explicit:
@@ -180,12 +246,19 @@ def current_platform() -> str:
     for name, keys in PLATFORM_ENV:
         if any(os.environ.get(k) for k in keys):
             return name
+    bundled = _installed_bundle_platform()
+    if bundled:
+        return bundled
     return "unknown"
 
 
 def base_env() -> dict[str, str]:
     env = os.environ.copy()
     env.setdefault("PYTHONUTF8", "1")
+    plat = current_platform()
+    if plat != "unknown":
+        env.setdefault("DEVKIT_PLATFORM", plat)
+        env.setdefault("CW_HOST_PLATFORM", plat)
     if not env.get("DEVKIT_SESSION"):
         env["DEVKIT_SESSION"] = next((env[k] for k in SESSION_ENV if env.get(k)), "")
     return env
@@ -279,7 +352,7 @@ def evidence_route_label() -> str:
     if evidence_via_agy():
         return "agy（Gemini 只读计划模式，空交回或 Gemini 冷却时自动改走 agent-worker --plan）"
     if current_platform() == "antigravity":
-        return "Antigravity 原生多模态 / research 子代理；worker.py evidence 走 agent-worker --plan（避免 agy 嵌套自调）"
+        return "Antigravity 原生多模态 / research 子代理；worker.py 派工锁定 Codex（禁止派给 Claude 或嵌套 agy）"
     return "agent-worker --plan（只读；装 agy 后自动优先用 agy 看图）"
 
 
@@ -330,17 +403,22 @@ def cmd_implement_or_evidence(action: str, argv: list[str]) -> int:
 
     brief = read_brief(ns.brief, ns.brief_file)
     aw = agent_worker_argv()
+    effective_executor = _enforce_host_dispatch_policy(action, ns.executor, ns.model)
     task_args: list[str] = []
     if ns.task:
         task_args.extend(["--task", ns.task])
-    if ns.executor:
-        task_args.extend(["--executor", ns.executor])
+    if effective_executor:
+        task_args.extend(["--executor", effective_executor])
     if ns.model:
         task_args.extend(["--model", ns.model])
 
     env = base_env()
     if ns.task:
         env["DEVKIT_TASK"] = ns.task
+    if effective_executor:
+        env["DEVKIT_EXECUTOR"] = effective_executor
+    if ns.model:
+        env["DEVKIT_MODEL"] = ns.model
 
     if action == "implement":
         if ns.resume:
@@ -349,7 +427,8 @@ def cmd_implement_or_evidence(action: str, argv: list[str]) -> int:
                 *aw, *task_args, "--resume", ns.resume, repo_dir, brief,
             ]
         else:
-            full_prompt = f"{IMPLEMENT_INSTRUCTION}\n{brief}"
+            instr = IMPLEMENT_INSTRUCTION_WITH_GATE if has_devkit_check(repo_dir) else IMPLEMENT_INSTRUCTION
+            full_prompt = f"{instr}\n{brief}"
             cmd = [
                 sys.executable, str(CAPACITY_PY), "implement",
                 *aw, *task_args, repo_dir, full_prompt,
@@ -378,9 +457,28 @@ def cmd_implement_or_evidence(action: str, argv: list[str]) -> int:
     return run_passthru(cmd, cwd=repo_dir, env=env)
 
 
+def _extract_opt(argv: list[str], name: str) -> str:
+    for i, a in enumerate(argv):
+        if a == name and i + 1 < len(argv):
+            return argv[i + 1]
+        if a.startswith(name + "="):
+            return a.split("=", 1)[1]
+    return ""
+
+
+def _inject_host_executor(action: str, argv: list[str]) -> list[str]:
+    ex = _extract_opt(argv, "--executor")
+    mod = _extract_opt(argv, "--model")
+    eff = _enforce_host_dispatch_policy(action, ex, mod)
+    if eff and not ex:
+        return ["--executor", eff, *argv]
+    return argv
+
+
 def cmd_review(argv: list[str]) -> int:
     aw = agent_worker_argv()
     args = argv if argv else [os.getcwd()]
+    args = _inject_host_executor("review", args)
     return run_passthru([*aw, "--review", *args], env=base_env())
 
 
@@ -400,7 +498,8 @@ def cmd_handover(argv: list[str]) -> int:
     if not argv:
         die("用法: worker.py handover [--task T-01] <交接单路径> [工作目录]", 2)
     aw = agent_worker_argv()
-    return run_passthru([*aw, "--handover", *argv], env=base_env())
+    args = _inject_host_executor("handover", argv)
+    return run_passthru([*aw, "--handover", *args], env=base_env())
 
 
 def cmd_aw(argv: list[str]) -> int:
@@ -422,7 +521,7 @@ def main(argv: list[str] | None = None) -> int:
             "  verify <命令> [参数...]                  经共享名额池限流运行构建/测试（verify.ps1 直跑）\n"
             "  implement [--task T-01] [--model ...] [--executor ...] [--resume ID] [--brief ...] [--brief-file ...]\n"
             "  evidence  [--task T-01] [--model ...] [--agy-model quick|default|deep|<ID>] [--brief ...] [--brief-file ...]\n"
-            "  review [目录] [基线分支] [关注点]        经 agent-worker --review 发起独立审查（默认 OCR）\n"
+            "  review [目录] [基线分支] [关注点]        经 agent-worker --review 发起独立审查（按额度交给 Codex 或 Gemini）\n"
             "  verdict <任务号> <通过|返工> [说明]      记录审核结论\n"
             "  models                                  查看 agent-worker 额度与各档模型\n"
             "  handover <交接单> [目录]                 按交接单续做中断任务\n"

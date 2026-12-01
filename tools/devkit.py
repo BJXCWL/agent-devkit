@@ -256,7 +256,22 @@ class Plan:
             return
         self.note(f"删除 {path}")
         if not self.dry:
-            shutil.rmtree(path)
+            try:
+                shutil.rmtree(path)
+            except PermissionError:
+                # On Windows, a running host (e.g. Antigravity) may hold a directory handle on the
+                # plugin root itself; clear children in place so subsequent writes succeed cleanly.
+                if path.is_dir():
+                    for child in list(path.iterdir()):
+                        if child.is_dir() and not child.is_symlink():
+                            shutil.rmtree(child, ignore_errors=True)
+                        else:
+                            try:
+                                child.unlink(missing_ok=True)
+                            except OSError:
+                                pass
+                else:
+                    raise
 
 
 def _owned(path: Path) -> bool:

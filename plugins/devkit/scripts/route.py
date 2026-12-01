@@ -16,10 +16,13 @@ No match, slash commands and prompts that already name a devkit skill produce no
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
 import sys
+import tempfile
+from pathlib import Path
 
 # (skill, label, [(pattern, weight)]). Order is the tie-break priority.
 RULES = [
@@ -113,6 +116,45 @@ def render(platform: str, payload: dict, msg: str | None) -> str:
     return json.dumps({"hookSpecificOutput": {"hookEventName": event, "additionalContext": msg}}, ensure_ascii=False)
 
 
+def _to_int(val) -> int | None:
+    if isinstance(val, bool) or val is None:
+        return None
+    if isinstance(val, int):
+        return val
+    if isinstance(val, str) and val.strip().isdigit():
+        return int(val.strip())
+    return None
+
+
+def _already_routed_antigravity(conv_id: str, user_text: str) -> bool:
+    """Deduplicate Antigravity PreInvocation re-fires across tool-loop turns for the same user prompt."""
+    if not conv_id or not user_text:
+        return False
+    if (os.environ.get("DEVKIT_ROUTE_DEDUP") or "on").strip().lower() in ("off", "0", "false", "none"):
+        return False
+    cache_path = Path(tempfile.gettempdir()) / "devkit-route-seen.json"
+    digest = hashlib.sha256(user_text.strip().encode("utf-8", errors="replace")).hexdigest()[:16]
+    try:
+        data = json.loads(cache_path.read_text(encoding="utf-8")) if cache_path.is_file() else {}
+        if not isinstance(data, dict):
+            data = {}
+    except (OSError, ValueError):
+        data = {}
+    if data.get(conv_id) == digest:
+        return True
+    data[conv_id] = digest
+    if len(data) > 64:
+        for old_k in list(data.keys())[:-64]:
+            data.pop(old_k, None)
+    try:
+        tmp = cache_path.with_suffix(f".{os.getpid()}.tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, cache_path)
+    except OSError:
+        pass
+    return False
+
+
 def main(argv: list[str] | None = None) -> None:
     try:
         sys.stdout.reconfigure(encoding="utf-8")
@@ -129,13 +171,26 @@ def main(argv: list[str] | None = None) -> None:
     platform = detect_platform(argv, payload)
 
     msg = None
-    off = (os.environ.get("DEVKIT_ROUTE") or "on").strip().lower() in ("off", "0", "false", "none")
-    inv_num = payload.get("invocationNum")
-    # Antigravity re-fires PreInvocation on every tool-loop step; only hint on the first one.
-    first_invocation = not (isinstance(inv_num, int) and inv_num > 1)
+    in_worker = (os.environ.get("DEVKIT_IN_WORKER") or "").strip().lower() in ("1", "true", "yes", "on")
+    off = in_worker or (os.environ.get("DEVKIT_ROUTE") or "on").strip().lower() in ("off", "0", "false", "none")
+    inv_num = next(
+        (n for k in ("invocationNum", "invocation_num", "stepNum", "turnStep")
+         if (n := _to_int(payload.get(k))) is not None),
+        None,
+    )
+    # Antigravity re-fires PreInvocation on every tool-loop step; only hint on the first one
+    # AND deduplicate by (conversationId, lastUserInput) in case the host omits or resets invocationNum.
+    first_invocation = not (inv_num is not None and inv_num > 1)
+    user_text = payload.get("lastUserInput") or payload.get("prompt") or ""
     if not off and first_invocation:
-        hit = classify(payload.get("lastUserInput") or payload.get("prompt") or "")
-        if hit:
+        conv_id = str(
+            payload.get("conversationId")
+            or payload.get("conversation_id")
+            or (os.environ.get("ANTIGRAVITY_CONVERSATION_ID") if platform == "antigravity" else "")
+            or ""
+        ).strip()
+        hit = classify(user_text)
+        if hit and not (platform == "antigravity" and _already_routed_antigravity(conv_id, user_text)):
             msg = hint(platform, *hit)
 
     out = render(platform, payload, msg)

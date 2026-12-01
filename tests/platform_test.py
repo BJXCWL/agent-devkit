@@ -32,7 +32,8 @@ def ok(cond, msg):
 
 def run_py(script: Path, payload, *args, env=None):
     e = dict(os.environ, **(env or {}))
-    for k in ("DEVKIT_PLATFORM", "DEVKIT_ROUTE", "DEVKIT_GUARD"):
+    for k in ("DEVKIT_PLATFORM", "CW_HOST_PLATFORM", "DEVKIT_ROUTE", "DEVKIT_GUARD",
+              "DEVKIT_IN_WORKER", "ANTIGRAVITY_CONVERSATION_ID"):
         if not env or k not in env:
             e.pop(k, None)
     return subprocess.run([sys.executable, "-X", "utf8", str(script), *args],
@@ -77,6 +78,21 @@ def test_route_dialects():
     ok(r.returncode == 0 and r.stdout.strip() == "{}", "bad payload must stay valid JSON for Antigravity")
     r = run_py(SCRIPTS / "route.py", {"prompt": "用 devkit-debug 看一下这个报错"}, "--platform", "codex")
     ok(r.stdout.strip() == "", "explicit devkit-<skill> mention must not be re-routed")
+    # Antigravity same conversation + same user input deduplicates even if invocationNum is omitted/1
+    cid = f"test-conv-{os.getpid()}"
+    r = run_py(SCRIPTS / "route.py", {"lastUserInput": prompt, "conversationId": cid}, "--platform", "antigravity")
+    ok("`devkit-debug`" in r.stdout, f"first agy prompt should route: {r.stdout}")
+    r = run_py(SCRIPTS / "route.py", {"lastUserInput": prompt, "conversationId": cid, "invocationNum": 1}, "--platform", "antigravity")
+    ok(r.stdout.strip() == "{}", f"duplicate agy prompt in same conv must be silenced: {r.stdout}")
+    r = run_py(SCRIPTS / "route.py", {"lastUserInput": "帮我重构一下订单导出模块", "conversationId": cid}, "--platform", "antigravity")
+    ok("`devkit-dev`" in r.stdout, f"new agy prompt in same conv should route: {r.stdout}")
+    # DEVKIT_IN_WORKER suppresses nested hooks
+    r = run_py(SCRIPTS / "route.py", {"lastUserInput": prompt, "invocationNum": 1}, "--platform", "antigravity",
+               env={"DEVKIT_IN_WORKER": "1"})
+    ok(r.stdout.strip() == "{}", "DEVKIT_IN_WORKER=1 must silence route hook")
+    r = run_py(SCRIPTS / "guard.py", {"toolCall": {"name": "run_command", "args": {"CommandLine": "git reset --hard HEAD"}}},
+               "pre", "--platform", "antigravity", env={"DEVKIT_IN_WORKER": "1"})
+    ok(json.loads(r.stdout) == {"decision": "allow"}, "DEVKIT_IN_WORKER=1 must bypass nested guard")
 
 
 # ------------------------------------------------------------------------------------------ guard
@@ -354,6 +370,14 @@ def test_worker_py():
         ok(worker.current_platform() == "codex" and worker.base_env()["DEVKIT_SESSION"] == "thr_1", "codex env detect")
         os.environ["ANTIGRAVITY_CONVERSATION_ID"] = "c1"
         ok(worker.current_platform() == "antigravity" and not worker.evidence_via_agy(), "no agy-in-agy")
+        ok(worker._enforce_host_dispatch_policy("implement", "", "") == "codex", "agy forces codex")
+        for bad_ex, bad_mod in (("claude", ""), ("gemini", ""), ("", "claude-sonnet-5-5"), ("", "gemini-4-neon-high")):
+            failed = False
+            try:
+                worker._enforce_host_dispatch_policy("implement", bad_ex, bad_mod)
+            except SystemExit as exc:
+                failed = exc.code == 2
+            ok(failed, f"agy must reject ({bad_ex!r}, {bad_mod!r})")
         os.environ["DEVKIT_PLATFORM"] = "gemini"
         ok(worker.current_platform() == "gemini", "explicit DEVKIT_PLATFORM wins")
     finally:

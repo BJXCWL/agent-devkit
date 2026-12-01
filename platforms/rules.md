@@ -15,6 +15,7 @@
 - 限流验证构建：`python "{{WORKER}}" verify <命令...>`（项目 `verify.ps1` 自动直跑不重复排队）
 - 独立审查与记结论：`python "{{WORKER}}" review <工作树> [基线分支]`、`python "{{WORKER}}" verdict <任务号> <通过|返工> "一句话"`
 - 切片账本与可视化评审台：`python "{{WORKER}}" ledger ...`、`python "{{WORKER}}" brief ...`
+- **Antigravity（agy）宿主派工边界**：在 Antigravity 下只能派工给 **Codex**，禁止派工给 Claude 或嵌套 agy/Gemini；若 Codex 额度已满或冷却（退出码 `75`），直接由当前 Antigravity 主会话接管实现。
 
 ## 3. 内置技能速查
 - **7 阶段 SDLC**：`devkit-discover`（需求调研） · `devkit-architect`（架构方案） · `devkit-uiux`（UI/UX 设计） · `devkit-dev`（开发实现） · `devkit-debug`（系统化排错） · `devkit-test`（全层测试） · `devkit-review`（对抗审查）

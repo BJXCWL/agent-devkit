@@ -172,7 +172,25 @@ if [[ "$action" == implement ]]; then
   if [[ -n ${DEVKIT_RESUME:-} ]]; then
     exec "$PY" "$runner" implement "${cw[@]}" "${task_args[@]}" --resume "$DEVKIT_RESUME" "$repo_w" "$brief"
   fi
-  instruction="测试优先用项目现有入口和单 worker 参数（如 jest --runInBand、vitest run --maxWorkers=1、playwright test --workers=1）；项目规定了验证脚本的用它。复用本工作树已在运行的开发服务。交回前自行跑通验收测试；交回严格精简（≤30行）：起止代码版本、改动文件清单（每文件1行）、自测命令与退出码摘要、剩余风险，勿贴全量源码或长日志。"
+  has_gate=0
+  if [[ "${DEVKIT_CHECK:-}" != "-" ]]; then
+    if [[ -n "${DEVKIT_CHECK:-}" ]]; then
+      has_gate=1
+    else
+      d="$repo"
+      while [[ -n "$d" ]]; do
+        if [[ -f "$d/.devkit-check" ]] && grep -qE '^[[:space:]]*[^#[:space:]]' "$d/.devkit-check" 2>/dev/null; then
+          has_gate=1; break
+        fi
+        p="$(dirname "$d")"; [[ "$p" == "$d" ]] && break; d="$p"
+      done
+    fi
+  fi
+  if [[ "$has_gate" == 1 ]]; then
+    instruction="测试优先用单 worker 参数（如 jest --runInBand、vitest run --maxWorkers=1）跑受影响的聚焦单测与 lint 即可，不要在内部重复跑整套 verify.ps1 / 全量 typecheck（交回后外层 .devkit-check 自检闸门会自动统一校验，避免重复耗时）。复用本工作树已在运行的开发服务。交回严格精简（≤30行）：起止代码版本、改动文件清单（每文件1行）、聚焦自测命令与退出码摘要、剩余风险，勿贴全量源码或长日志。"
+  else
+    instruction="测试优先用项目现有入口和单 worker 参数（如 jest --runInBand、vitest run --maxWorkers=1、playwright test --workers=1）；项目规定了验证脚本的用它。复用本工作树已在运行的开发服务。交回前自行跑通验收测试；交回严格精简（≤30行）：起止代码版本、改动文件清单（每文件1行）、自测命令与退出码摘要、剩余风险，勿贴全量源码或长日志。"
+  fi
   exec "$PY" "$runner" implement "${cw[@]}" "${task_args[@]}" "$repo_w" "$instruction
 $brief"
 fi

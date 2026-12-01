@@ -324,8 +324,9 @@ def main(argv: list[str] | None = None) -> None:
         payload = {}
     hook = Hook(detect_platform(argv, payload), payload)
 
+    in_worker = (os.environ.get("DEVKIT_IN_WORKER") or "").strip().lower() in ("1", "true", "yes", "on")
     mode = (os.environ.get("DEVKIT_GUARD") or "enforce").strip().lower()
-    if mode in ("off", "0", "false", "none") or not payload:
+    if in_worker or mode in ("off", "0", "false", "none") or not payload:
         hook.allow()
     if phase == "post":
         handle_post(hook)

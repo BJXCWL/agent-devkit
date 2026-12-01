@@ -321,8 +321,10 @@ class CapacityTest(unittest.TestCase):
         with patch.dict(os.environ, {}, clear=False):
             os.environ.pop("DEVKIT_BUILD_JOBS", None)
             os.environ.pop("DEVKIT_PRIORITY", None)
-            self.assertGreaterEqual(capacity.elastic_jobs(running_local=0), 2)
-            self.assertEqual(capacity.elastic_jobs(running_local=1), 1)
+            solo = capacity.elastic_jobs(running_local=0)
+            self.assertGreaterEqual(solo, 2)
+            self.assertLessEqual(capacity.elastic_jobs(running_local=1), solo)
+            self.assertEqual(capacity.elastic_jobs(running_local=2), 1)
             self.assertEqual(capacity.priority_flag("normal"), capacity.BELOW_NORMAL_PRIORITY_CLASS)
             self.assertEqual(capacity.priority_flag("full"), capacity.BELOW_NORMAL_PRIORITY_CLASS)
             self.assertEqual(capacity.priority_flag("remote"), 0)
@@ -385,6 +387,39 @@ class CapacityTest(unittest.TestCase):
         applied = subprocess.check_output(WORKER + ["clean", "--apply"], env=self.env, cwd=self.root, encoding="utf-8", timeout=30)
         self.assertIn("已清理过期状态/缓存文件", applied)
         self.assertFalse(stale.exists())
+
+    def test_learned_cap_decays_after_idle_period(self):
+        old_state = {"learned_cap": 1, "learned_at": time.time() - capacity.LEARNED_CAP_DECAY_SECONDS - 10}
+        self.assertEqual(capacity.effective_cap(old_state, 4), 4)
+        fresh_state = {"learned_cap": 1, "learned_at": time.time()}
+        self.assertEqual(capacity.effective_cap(fresh_state, 4), 1)
+
+    def test_ledger_init_resets_on_new_goal_and_rolls_up_parent_workspace(self):
+        ledger_spec = importlib.util.spec_from_file_location("devkit_ledger_test", scripts / "ledger.py")
+        ledger_mod = importlib.util.module_from_spec(ledger_spec)
+        ledger_spec.loader.exec_module(ledger_mod)
+        ws = self.root / "multi-ws"
+        sub = ws / "sub-repo"
+        ws.mkdir()
+        sub.mkdir()
+        subprocess.run(["git", "init", "-q", str(sub)], check=True)
+        env = dict(self.env, DEVKIT_STATE_DIR=str(self.state))
+        subprocess.run([PY, str(scripts / "ledger.py"), "init", "Goal A"], cwd=ws, env=env, check=True, capture_output=True)
+        subprocess.run([PY, str(scripts / "ledger.py"), "add", "T-01", "Old task"], cwd=ws, env=env, check=True, capture_output=True)
+        subprocess.run([PY, str(scripts / "ledger.py"), "start", "T-01"], cwd=ws, env=env, check=True, capture_output=True)
+        # Re-init with a different goal must reset old tasks rather than inherit stale started_ts
+        subprocess.run([PY, str(scripts / "ledger.py"), "init", "Goal B"], cwd=ws, env=env, check=True, capture_output=True)
+        subprocess.run([PY, str(scripts / "ledger.py"), "add", "T-01", "New task"], cwd=ws, env=env, check=True, capture_output=True)
+        # Record span from child repo -> should roll up to parent workspace ledger because T-01 lives there
+        with patch.dict(os.environ, env, clear=False):
+            t_now = time.time()
+            ledger_mod.record_span(sub, "T-01", "implement", t_now - 12.0, t_now, queue_sec=0.5, exit_code=0)
+        ws_json = self.state / "ledgers" / f"{ledger_mod.repo_key(ws.resolve())}.json"
+        data = json.loads(ws_json.read_text(encoding="utf-8"))
+        self.assertEqual(data["goal"], "Goal B")
+        self.assertEqual(len(data["tasks"]), 1)
+        self.assertEqual(data["tasks"][0]["title"], "New task")
+        self.assertGreaterEqual(data["tasks"][0]["exec_sec"], 11.0)
 
 
 if __name__ == "__main__":

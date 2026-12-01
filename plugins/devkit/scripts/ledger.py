@@ -108,6 +108,46 @@ def ensure_git_exclude(wt: Path) -> None:
         pass
 
 
+def _is_non_claude_host() -> bool:
+    plat = (os.environ.get("DEVKIT_PLATFORM") or os.environ.get("CW_HOST_PLATFORM") or "").strip().lower()
+    if plat in ("antigravity", "codex", "gemini", "dsh"):
+        return True
+    if plat in ("claude", "zcode"):
+        return False
+    return bool(os.environ.get("ANTIGRAVITY_CONVERSATION_ID") or os.environ.get("CODEX_THREAD_ID"))
+
+
+def _worker_cli() -> str:
+    return "worker.py" if _is_non_claude_host() else "worker.sh"
+
+
+def _reset_session_hint() -> str:
+    return "新开会话或压缩上下文" if _is_non_claude_host() else "`/clear`"
+
+
+def resolve_ledger_target(cwd: Path, task_id: str = ""):
+    """Resolve (worktree_root, common_git_dir), honoring DEVKIT_LEDGER_ROOT and parent workspace ledgers."""
+    override = (os.environ.get("DEVKIT_LEDGER_ROOT") or "").strip()
+    if override and Path(override).is_dir():
+        return git_info(Path(override))
+    wt, common = git_info(cwd)
+    if not task_id:
+        return wt, common
+    cur_data = load_json(ledger_path(common))
+    if any(t.get("id") == task_id for t in cur_data.get("tasks", [])):
+        return wt, common
+    # Multi-repo workspace (e.g. ops-center root with .worktrees/<slug>/<repo>): roll span up to active workspace ledger
+    checked = {wt.resolve()}
+    for cand in list(cwd.resolve().parents)[:4]:
+        if cand in checked:
+            continue
+        checked.add(cand)
+        if (cand / ".devkit" / "tasks.md").is_file():
+            p_wt, p_common = git_info(cand)
+            p_data = load_json(ledger_path(p_common))
+            if any(t.get("id") == task_id for t in p_data.get("tasks", [])):
+                return p_wt, p_common
+    return wt, common
 def repo_key(common_dir: Path) -> str:
     norm = str(common_dir).replace("\\", "/").lower()
     h = hashlib.sha256(norm.encode("utf-8")).hexdigest()[:12]
@@ -331,7 +371,7 @@ def build_capsule(data: dict, wt: Path) -> str:
         if len(ready) > 4:
             lines.append(f"- ……另有 {len(ready) - 4} 个就绪切片（详见 `.devkit/tasks.md`）")
     elif len(done) == len(tasks) and tasks:
-        lines.append("- 全部切片已验收完成，可执行 `worker.sh ledger stats` 查看同类任务耗时考核。")
+        lines.append(f"- 全部切片已验收完成，可执行 `{_worker_cli()} ledger stats` 查看同类任务耗时考核。")
     else:
         lines.append("- 暂无无阻塞就绪切片，请检查 `.devkit/tasks.md` 依赖关系。")
 
@@ -472,7 +512,7 @@ def record_span(
     """Called automatically by capacity.py whenever DEVKIT_TASK=<id> finishes an execution span."""
     if not task_id:
         return
-    wt, common = git_info(cwd)
+    wt, common = resolve_ledger_target(cwd, task_id=task_id)
     jpath = ledger_path(common)
     lock = jpath.with_suffix(".lock")
     elapsed = max(0.0, round(ended_ts - started_ts, 1))
@@ -705,6 +745,7 @@ def main() -> None:
     p_init.add_argument("--spec", default="")
     p_init.add_argument("--plan", default="")
     p_init.add_argument("--reset", action="store_true")
+    p_init.add_argument("--keep-tasks", action="store_true")
 
     p_add = sub.add_parser("add")
     p_add.add_argument("id")
@@ -748,7 +789,7 @@ def main() -> None:
     sub.add_parser("clear")
 
     args = parser.parse_args()
-    wt, common = git_info(Path.cwd())
+    wt, common = resolve_ledger_target(Path.cwd())
     jpath = ledger_path(common)
     lock = jpath.with_suffix(".lock")
     ts = now_ts()
@@ -795,7 +836,8 @@ def main() -> None:
             return
 
         if args.cmd == "init":
-            if args.reset or not data:
+            goal_changed = bool(data and data.get("goal") and data.get("goal") != args.goal)
+            if args.reset or not data or (goal_changed and not args.keep_tasks):
                 data = {
                     "repo": str(wt),
                     "goal": args.goal,
@@ -814,7 +856,8 @@ def main() -> None:
             data["updated_at"] = now_str(ts)
             save_json(jpath, data)
             md = sync_markdown_mirror(data, wt)
-            print(f"已初始化任务账本：{args.goal}（镜像：{md}）")
+            reset_note = "（检测到新目标，已自动重置旧任务切片）" if (goal_changed and not args.keep_tasks and not args.reset) else ""
+            print(f"已初始化任务账本：{args.goal}{reset_note}（镜像：{md}）")
             return
 
         if not data:
@@ -906,7 +949,7 @@ def main() -> None:
             total_n = len(data["tasks"])
             extra = ""
             if done_n < total_n and done_n >= 2:
-                extra = " 建议运行 `worker.sh ledger capsule` 后提示用户 `/clear` 开启零腐烂新会话续做下一片。"
+                extra = f" 建议运行 `{_worker_cli()} ledger capsule` 后提示用户{_reset_session_hint()}开启零腐烂新会话续做下一片。"
             print(
                 f"切片 {args.id} [{t['kind']}] 已结账（总耗时 {fmt_duration(m['wall_sec'])} · "
                 f"执行 {fmt_duration(m['exec_sec'])} · 排队 {fmt_duration(m['queue_sec'])} · "

@@ -37,9 +37,9 @@ Agent DevKit 将 **任一主力 Agent 平台 × GPT（Codex）× Gemini × Kimi 
 | 协作角色 | 负责模型 / 工具 | 擅长分工 |
 | :--- | :--- | :--- |
 | **技术总控 & 验收官** | **主会话 Agent**（Claude Code / ZCode / Codex / Gemini CLI / Antigravity / DeepSeek Harness 任一） | 理解上下文、澄清需求、制定架构与验收标准、统筹派工、读真实 diff 做最终验收 |
-| **主力编码执行者** | **GPT（Codex）** *(经 `agent-worker`)* | 专注高质量代码实现与返工；本周额度临近上限时自动按 **`Gemini → Kimi → DeepSeek`** 平滑切换，途中耗尽自动生成交接单续做 |
+| **主力编码执行者** | **GPT（Codex）** *(经 `agent-worker`)* | 专注高质量代码实现与返工；本周额度临近上限时按 `agent-worker.json` 的 fallback 顺序（默认 **Gemini**）切换，途中耗尽自动生成交接单续做；交回前自动跑项目 `.devkit-check` 自检，没过自动返工 |
 | **多模态查证与方案顾问** | **Gemini** *(经 `agy` 只读计划模式)* | 解析设计稿、截图、录屏与长文档，开展只读跨模块取证与独立第二方案（未装或冷却时自动兜底重派） |
-| **双阶对抗式独立审查** | **open-code-review（`ocr`）+ 异构复核** | 先过 Spec 规格门再跑故障注入四问，跳出作者上下文确认偏误，高置信度（≥80）过滤误报 |
+| **双阶对抗式独立审查** | **`agent-worker --review`（Codex / Gemini，可选 `ocr`）+ 异构复核** | 先过 Spec 规格门再跑故障注入四问，跳出作者上下文确认偏误，高置信度（≥80）过滤误报 |
 
 ---
 
@@ -74,8 +74,8 @@ Agent DevKit 内置了 [handoff-protocol.md](plugins/devkit/references/handoff-p
 | :--- | :---: | :--- |
 | **需求澄清 · 架构设计 · ADR 权衡 · 最终裁决** | **Claude Code** | 仅处理高信噪比摘要、核心 hunk 与关键取舍，保持主会话极瘦 |
 | **大仓摸底（>3 个陌生文件）· 长日志 · 看图** | **`worker.sh evidence`** | 由 `agy` / `--plan` 在外部读完，仅回传精炼结论与精确 `文件:行号` |
-| **全部业务代码 · 前端样式 · 单测 / E2E 编写与调试** | **`worker.sh implement`** | 经 `agent-worker` 按 `Codex → Gemini → Kimi → DeepSeek` 外包，零占用 Claude 编码上下文 |
-| **自测跑批 · 全量 Diff 初筛** | **Worker 自测 + `ocr`** | `worker.sh` 自动要求执行者交回前跑通自测并**压缩交回 ≤ 30 行**；`ocr` 先筛出高置信度风险点，Claude 只复核关键 diff |
+| **跨文件业务代码 · 前端样式 · 单测 / E2E 编写与调试** | **`worker.sh implement`** | 经 `agent-worker` 按 `Codex → Gemini` 外包；只动 1 个文件、约 30 行以内的小改动主会话直接改 |
+| **自测跑批 · 全量 Diff 初筛** | **自检闸门 + `agent-worker --review`** | 执行者交回后自动跑项目 `.devkit-check`，没过带输出回原会话返工（最多 2 轮），交回**压缩 ≤ 30 行**；独立审查先筛高置信度风险点，Claude 只复核关键 diff |
 | **跨 `/clear` 抗上下文腐烂 & 耗时考核** | **`worker.sh ledger` + `.devkit/tasks.md`** | 双落点任务账本（自动写 `.git/info/exclude`），`DEVKIT_TASK` 自动采集**总耗时 / 纯执行 / 排队等待 / 返工损耗**并落库 `task-metrics.jsonl`，`ledger stats` 按任务类型考核 P50/P90 与提速瓶颈；`ledger capsule` 导出 ≤25 行跨会话胶囊 |
 | **确定性边界护栏（Hooks Effect Boundary）** | **`hooks.json` + `guard.py`** | 原生 `PreToolUse` / `PostToolUse` 毫秒级阻断高危 Git 命令、保护敏感文件，并在高内存水位下自动将裸跑重编译引流至 `worker.sh verify` |
 
@@ -139,7 +139,7 @@ Agent DevKit 内置了 [handoff-protocol.md](plugins/devkit/references/handoff-p
 | **04 · 开发实现** | [`/devkit:dev`](plugins/devkit/skills/dev/SKILL.md) | 自动 / 手动 | **Superpowers TDD + Verification Before Completion**：失败测试先行、单写者纪律、最终版本实证验收 | 工作区改动、实测证据、审核结论（`--verdict`） | `worker.sh implement` + `worker.sh verify` + `agent-worker --review` |
 | **05 · Bug 排查** | [`/devkit:debug`](plugins/devkit/skills/debug/SKILL.md) | 自动 / 手动 | **Systematic Debugging + Silent Failure Hunter**：最小复现先行、静默吞错排查、二次失败熔断与防复发总结 | 失败复现用例、根因结论、最小修复与回归测试 | `worker.sh verify` + `agy deep` + `DEVKIT_MODEL=deep` |
 | **06 · 全层测试** | [`/devkit:test`](plugins/devkit/skills/test/SKILL.md) | 自动 / 手动 | **三层验证金字塔 + Playwright / `webapp-testing`**：编译/类型/构建闸门 → 单 worker 限流单测 → 自动化浏览器 E2E（语义定位、禁 `waitForTimeout`、控制台/网络零报错监听、截图取证，含 [测试规范](plugins/devkit/skills/test/references/test-strategy.md)） | 三层实测命令与退出码报告、E2E 截图/Trace 证据、补写用例 | `worker.sh verify`（常规/全量双通道）+ `worker.sh implement` + `agy default` |
-| **07 · 独立审查** | [`/devkit:review`](plugins/devkit/skills/review/SKILL.md) | 自动 / 手动 | **PR-Review-Toolkit 五轴审查 + Confidence ≥ 80**：先 `ocr` 初筛再 Claude 复核关键 hunk，高信噪比过滤误报（含 [评分标尺](plugins/devkit/skills/review/references/review-rubric.md)） | `P0 / P1` 高置信度问题清单（含行号、置信度与复现条件） | `agent-worker --review`（默认 `ocr`）+ `worker.sh verify` |
+| **07 · 独立审查** | [`/devkit:review`](plugins/devkit/skills/review/SKILL.md) | 自动 / 手动 | **PR-Review-Toolkit 五轴审查 + Confidence ≥ 80**：先 `agent-worker --review` 初筛再 Claude 复核关键 hunk，高信噪比过滤误报（含 [评分标尺](plugins/devkit/skills/review/references/review-rubric.md)） | `P0 / P1` 高置信度问题清单（含行号、置信度与复现条件） | `agent-worker --review`（Codex / Gemini）+ `worker.sh verify` |
 | **演进 · Taste 教练** | [`/devkit:taste`](plugins/devkit/skills/taste/SKILL.md) | 自动 / 手动 | **双向 Taste 协同进化**：从真实拍板与纠偏中沉淀本地 Taste 档案，并用 Respect → Contrast → Co-Decide 对照业界标杆校准提升（含 [进化协议](plugins/devkit/references/taste-loop.md)） | 私有 `taste.md` 偏好档案、盲区校准报告与精简建议 | 读取本地状态档案 + `worker.sh status`（零重上下文消耗） |
 | **设计 · 可编辑画图** | [`/devkit:diagram`](plugins/devkit/skills/diagram/SKILL.md) | 自动 / 手动 | **模板与数据分离 + C4 分层**：AI 只写 `GRAPH_DATA` JSON，`diagram.py` 校验（重叠、越界、悬空连线、主题）后注入固定编辑器模板；按 [生命周期文档模板](plugins/devkit/references/sdlc-templates.md) §3.5 为上下文 / 容器 / 部署 / 泳道选图 | 100% 离线的 `.html`：拖拽节点与分组、拖角改大小、双击改字换色、连线、撤销、Ctrl+S 覆盖保存、导出 2x PNG / SVG | `python scripts/diagram.py build \| validate \| extract` |
 | **运维 · 可视化评审** | [`/devkit:brief`](plugins/devkit/commands/brief.md) | 手动 | 生成零依赖单文件 HTML 评审台：技术架构图节点/连线直标 + 涂鸦 + 导出 `.excalidraw`；HTML 交互原型悬停标组件、框区域、原地改文案 | 一键复制精简 Delta 修订包（省 90% 上下文，零常驻内存） | `worker.sh brief <plan\|prototype\|demo>` |
@@ -290,7 +290,7 @@ python plugins/devkit/scripts/diagram.py extract arch.html -o arch.json     # �
 
 ### 多执行者路由与退出码约定
 
-- **多模型实现**：`worker.sh implement` 委托 `agent-worker` 按配额自动按 `Codex → Gemini → Kimi → DeepSeek` 路由，支持按任务复杂度切 `quick` / `default` / `deep` / `visual` 档位；额度耗尽自动交接并保留会话续做能力。
+- **多模型实现**：`worker.sh implement` 委托 `agent-worker` 按配额自动按 `Codex → Gemini` 路由（顺序在 `agent-worker.json`，Kimi / DeepSeek 可指定），支持按任务复杂度切 `quick` / `default` / `deep` / `visual` 档位；交回前自动跑项目 `.devkit-check` 自检、没过自动返工；额度耗尽自动交接并保留会话续做能力。
 - **只读查证**：`worker.sh evidence` 优先调用 `agy --print --mode plan`（按 `agy models` 实时解析 `quick` / `default` / `deep` 档位，列表缓存 24h）；未安装或 Gemini 冷却时平滑回退至 `agent-worker --plan`。
 - **统一退出码语义**：
   - `0`：执行/验证通过

@@ -8,7 +8,7 @@ argument-hint: "[目标提交、分支或验收条件]"
 本技能融合 **Two-Stage Adversarial Review（规格门 → 对抗破防双阶审查）**、**Silent Failure Hunter（静默失败猎手）** 与 **Confidence Scoring ≥ 80 高信噪比过滤**，且**全程只读，保持工作区原有改动**。详细标尺见同目录 [review-rubric.md](references/review-rubric.md)。
 
 1. **先机审后复核，控瘦上下文（Thin-Claude Review）**：
-   - 遵循 `${CLAUDE_PLUGIN_ROOT}/references/handoff-protocol.md`：先看 `git diff --stat`、项目约定与 `.devkit/tasks.md`（若有），复述目标与验收标准；**立即放后台跑 `agent-worker --review`**（默认 `ocr`，不可用时按 `Codex → Gemini` 异构模型审查）做全量 diff 初筛，Claude 仅聚焦核心逻辑 hunk、关键上下游调用方与初筛标出的高风险点，不整文件通读未改区域。
+   - 遵循 `${CLAUDE_PLUGIN_ROOT}/references/handoff-protocol.md`：先看 `git diff --stat`、项目约定与 `.devkit/tasks.md`（若有），复述目标与验收标准；**立即放后台跑 `agent-worker --review`**（按额度交给 Codex 或 Gemini；要 `ocr` 时加 `--executor ocr`）做全量 diff 初筛，Claude 仅聚焦核心逻辑 hunk、关键上下游调用方与初筛标出的高风险点，不整文件通读未改区域。
 2. **双阶对抗式正交核查（防止“代码写得工整却漏了需求或抗不住故障”）**：
    - **Stage 1 · 规格与边界门（Spec & Scope Gate，不过此门不往下抠细节）**：逐条核对验收条件（AC）是否均有真实代码与测试支撑？是否夹带未授权的范围蔓延（Scope Creep）或破坏公共契约？
    - **Stage 2 · 怀疑论者破防核查（Adversarial Skeptic）**：切到攻击者/故障注入视角挑战四类致命面：
@@ -17,7 +17,7 @@ argument-hint: "[目标提交、分支或验收条件]"
      - **测试真实性（Test Analyzer）**：是否验证了真实行为与故障边界（拒绝只测 Mock 走过场）；
      - **简洁度与项目规范**：过度抽象、重复判断或违背 `CLAUDE.md` / `AGENTS.md` 既有约定。
 3. **获取独立第二意见与深度查证**：
-   - 放 `run_in_background` 运行 `agent-worker --review <工作树> [基线分支] ["关注点"]`（默认委托 `ocr` 独立审查），获取不受当前上下文偏见影响的审查意见，逐条对照源码核实后再决定采纳或驳回。
+   - 放 `run_in_background` 运行 `agent-worker --review <工作树> [基线分支] ["关注点"]`（按额度交给 Codex 或 Gemini 独立审查），获取不受当前上下文偏见影响的审查意见，逐条对照源码核实后再决定采纳或驳回。
    - 需要跨模块兼容推理或核查截图/设计稿时，从项目目录调用只读查证（复杂问题可设 `DEVKIT_AGY_MODEL=deep`）：
      ```bash
      bash "${CLAUDE_PLUGIN_ROOT}/scripts/worker.sh" evidence <<'DEVKIT_TASK'

@@ -28,7 +28,9 @@ EXTRA_MIN_AVAIL_GB = 2.5                  # additional local builds need extra R
 FULL_MIN_AVAIL_GB = 3.0                   # full suites / E2E need more RAM headroom
 REMOTE_MIN_AVAIL_GB = 0.6                 # remote API calls only pause near OOM
 CPUS_PER_SLOT, GB_PER_SLOT = 4, 6         # hardware ceiling: min(logical CPUs / 4, RAM GB / 6)
-COMFORT_CPU, COMFORT_MEMORY = 50, 65      # load this low at the learned ceiling lets it grow by one
+COMFORT_CPU, COMFORT_MEMORY = 50, 75      # load this low lets learned ceiling grow (75% on 32GB still leaves 8GB free)
+COMFORT_AVAIL_GB = 6.0                    # ample free RAM also counts as comfortable headroom
+LEARNED_CAP_DECAY_SECONDS = 1800          # auto-recover learned_cap back to hw_cap after 30 min idle/calm
 FULL_SLOTS = 1                            # full verifications queue in their own lane, one at a time
 REMOTE_RAMP_SECONDS = 2.0                 # remote calls don't spike local load; short ramp keeps multi-session snappy
 LOW_AVAIL_WARN_GB = 4.0                   # show top memory consumers in status when free RAM drops below this
@@ -139,15 +141,17 @@ def remote_ceiling(hw_cap):
 
 
 def elastic_jobs(running_local=0, full=False):
-    """Give a solo local build multiple cores so it finishes fast; throttle down to 1 when concurrent."""
+    """Give a solo local build multiple cores so it finishes fast; step down smoothly when concurrent."""
     override = os.environ.get("DEVKIT_BUILD_JOBS", "")
     if override.isdigit() and int(override) > 0:
         return int(override)
-    if running_local > 0:
-        return 1
     cpus = os.cpu_count() or 2
-    # Solo build: use up to 4 threads (leave P-cores / headroom for foreground IDE & agent sessions)
-    return max(2, min(4, cpus // 4)) if not full else max(2, min(4, cpus // 3))
+    if running_local >= 2:
+        return 1
+    if running_local == 1:
+        return max(1, min(2, cpus // 6))
+    # Solo build: use up to 6 threads on 16T+ hosts (leave headroom for foreground IDE & agent sessions)
+    return max(2, min(6, cpus // 3)) if not full else max(2, min(6, cpus // 3))
 
 
 def priority_flag(lane_kind):
@@ -557,7 +561,12 @@ def release(handle):
 
 
 def effective_cap(state, hw_cap):
-    return max(1, min(hw_cap, state.get("learned_cap", hw_cap)))
+    learned = state.get("learned_cap", hw_cap)
+    if learned < hw_cap:
+        stamp = state.get("learned_at") or state.get("changed") or 0
+        if stamp and (time.time() - float(stamp)) >= LEARNED_CAP_DECAY_SECONDS:
+            return hw_cap
+    return max(1, min(hw_cap, learned))
 
 
 def admission_note(root, hw_cap, running, learn=False, others=(), full=False, remote=False):
@@ -586,12 +595,16 @@ def admission_note(root, hw_cap, running, learn=False, others=(), full=False, re
     busy = pressure(data, total, lane_kind=lane_kind)
     if learn and not full and not remote and "cpu" in data:
         learned = cap
+        comfortable = (
+            data["cpu"] < COMFORT_CPU
+            and (data["memory"] < COMFORT_MEMORY or data.get("avail_gb", 0) >= COMFORT_AVAIL_GB)
+        )
         if busy and n > 0 and not others:
             learned = n
-        elif not busy and n + 1 >= cap and data["cpu"] < COMFORT_CPU and data["memory"] < COMFORT_MEMORY:
+        elif not busy and comfortable and (n + 1 >= cap or (n == 0 and cap < hw_cap)):
             learned = min(hw_cap, cap + 1)
         if learned != state.get("learned_cap", hw_cap):
-            write_json(root / "state.json", {**state, "learned_cap": learned})
+            write_json(root / "state.json", {**state, "learned_cap": learned, "learned_at": time.time()})
     if busy:
         return "主机负载较高：" + summary(data), data
     return None, data

@@ -14,6 +14,7 @@ import hashlib
 BIN = Path(os.environ.get("AW_BIN") or Path.home() / ".local/bin")   # AW_BIN 指向暂存目录时先测新版再上线
 WORKER = BIN / "agent-worker"
 ROUTE = BIN / "agent-worker-route.py"
+LIVE_REG = json.loads((BIN / "agent-worker.json").read_text(encoding="utf-8"))
 SETTINGS = Path.home() / ".claude/settings.json"
 SETTINGS_HASH = hashlib.sha256(SETTINGS.read_bytes()).hexdigest() if SETTINGS.exists() else None
 BASH = os.environ.get("DEVKIT_BASH") or shutil.which("bash")
@@ -69,6 +70,15 @@ with tempfile.TemporaryDirectory() as tmp:
         p.write_text(body, newline="\n")
         fakes[name] = p.as_posix()
     (t / "vault.py").write_text(FAKE_VAULT)
+    # 线上清单的顺序会随额度调整；交接、换人机制用一份固定四家顺序的清单测，与线上顺序无关
+    tbin = t / "bin"
+    tbin.mkdir()
+    shutil.copy(WORKER, tbin / "agent-worker")
+    shutil.copy(ROUTE, tbin / "agent-worker-route.py")
+    reg = {**LIVE_REG, "fallback": ["gemini", "kimi", "deepseek"], "plan_fallback": ["gemini", "kimi", "deepseek"],
+           "review_fallback": ["gemini", "kimi", "deepseek"]}
+    (tbin / "agent-worker.json").write_text(json.dumps(reg, ensure_ascii=False), encoding="utf-8")
+    WORKER, ROUTE = tbin / "agent-worker", tbin / "agent-worker-route.py"
     repo = t / "repo"
     repo.mkdir()
     subprocess.run(["git", "init", "-q", str(repo)], check=True)
@@ -80,7 +90,8 @@ with tempfile.TemporaryDirectory() as tmp:
                 CW_DEEPSEEK_READY="1", FAKE_ARGS=args_file.as_posix(), FAKE_BASH=BASH,
                 FAKE_PROMPT=(t / "prompt.txt").as_posix())
     prompt_file = t / "prompt.txt"
-    for k in ("CW_FORCE_EXECUTOR", "CW_RETRY", "CW_EXCLUDE_EXECUTORS", "CW_FORCE_REASON"):
+    for k in ("CW_FORCE_EXECUTOR", "CW_RETRY", "CW_EXCLUDE_EXECUTORS", "CW_FORCE_REASON",
+              "ANTIGRAVITY_CONVERSATION_ID", "DEVKIT_PLATFORM", "CW_HOST_PLATFORM", "DEVKIT_IN_WORKER"):
         base.pop(k, None)
 
     def route(*a, used=None, **env):
@@ -103,15 +114,16 @@ with tempfile.TemporaryDirectory() as tmp:
     assert pick("new", 50)[1][0] == "codex"
     assert pick("new", 95)[1][:2] == ["gemini", "gemini-4-neon-high"]
     assert pick("plan", 80)[1][:2] == ["gemini", "gemini-4-neon-high"]
-    assert pick("review", 30)[1][0] == "ocr", "审查默认交给 OCR"
-    assert pick("review", 30, CW_OCR="")[1][0] == "codex" if not shutil.which("ocr") else True
+    assert pick("review", 30)[1][0] == "codex", "审查不再默认交给 OCR，按 Codex 用量选"
+    assert pick("review", 80)[1][:2] == ["gemini", "gemini-4-neon-high"]
+    assert pick("review", 30, executor="ocr")[1][0] == "ocr", "指定时仍可用 OCR"
     for tier in ("", "quick", "default", "deep", "visual"):   # DeepSeek 只用 V4.1 Flash
         assert pick("new", 50, tier, "deepseek")[1][1] == "deepseek-flash", tier
     assert pick("new", 50, "kimi-code/k3")[1][:2] == ["kimi", "kimi-code/k3"]
     rc, out = pick("plan", 50, executor="ocr")
     assert rc == 2 and "只做审查" in out[0]
 
-    # ---- 冷却与换人（Codex → Gemini → Kimi → DeepSeek）----
+    # ---- 冷却与换人（测试清单顺序 Codex → Gemini → Kimi → DeepSeek）----
     route("mark", str(root), "gemini", "Individual quota reached. Resets in 100h30m")
     q = json.loads((root / "_quota.json").read_text(encoding="utf-8"))
     assert q["gemini"]["until"] > time.time() + 100 * 3600, "按报错里的倒计时冷却"
@@ -143,7 +155,7 @@ with tempfile.TemporaryDirectory() as tmp:
     r = worker("--resume", "kimi-sess", str(repo), "返工")
     assert r.returncode == 0 and "-S kimi-sess" in args_file.read_text()
 
-    r = worker("--review", str(repo), "关注点", used=30)
+    r = worker("--executor", "ocr", "--review", str(repo), "关注点", used=30)
     a = args_file.read_text()
     assert r.returncode == 0 and "执行者 ocr" in r.stdout and "Review complete" in r.stdout, r.stdout + r.stderr
     assert "--audience agent" in a and "-b 关注点" in a and "会话ID: ocr-sess-1234" in r.stdout
@@ -225,13 +237,34 @@ with tempfile.TemporaryDirectory() as tmp:
     assert v[-1]["task"] == "T-09" and v[-1]["note"] == '说明 " 引号'
 
     # ---- 只读：审查期间工作区被改 → 作废，退出码 3 ----
-    r = worker("--review", str(repo), used=30, FAKE_OCR_WRITE="1")
+    r = worker("--executor", "ocr", "--review", str(repo), used=30, FAKE_OCR_WRITE="1")
     assert r.returncode == 3 and "作废" in r.stderr, r.stdout + r.stderr
     m = max((json.loads(x.read_text(encoding="utf-8")) for x in root.glob("*/meta.json")), key=lambda m: m["started"])
     assert m.get("readonly_violation") and m["status"] == "failed", m
     (repo / "ocr-wrote.txt").unlink()
-    r = worker("--review", str(repo), used=30)
+    r = worker("--executor", "ocr", "--review", str(repo), used=30)
     assert r.returncode == 0, "没改文件的审查照常通过"
+
+    # ---- 自检闸门：交回后跑项目检查，没过把输出交回原会话接着修 ----
+    once = "if [ -f fixed.flag ]; then echo ok; else touch fixed.flag; echo 缺少某某用例; exit 1; fi"
+    r = worker("--executor", "kimi", "--task", "T-12", str(repo), "写代码", DEVKIT_CHECK=once)
+    assert r.returncode == 0 and "自检: 通过" in r.stdout and "自动返工 1 轮" in r.stdout, r.stdout + r.stderr
+    assert "-S kimi-sess" in args_file.read_text() and "缺少某某用例" in prompt_file.read_text(encoding="utf-8"), "返工要带检查输出回原会话"
+    runs12 = [json.loads(x.read_text(encoding="utf-8")) for x in root.glob("*/meta.json")]
+    runs12 = [m for m in runs12 if m.get("task") == "T-12"]
+    assert sorted((m["mode"], m.get("check")) for m in runs12) == [("new", "没过"), ("resume", "通过")], runs12
+    (repo / "fixed.flag").unlink()
+    r = worker("--executor", "kimi", "--task", "T-13", str(repo), "写代码", DEVKIT_CHECK="echo 编译失败; exit 1")
+    assert r.returncode == 5 and "自检: 没过" in r.stdout and "自动返工 2 轮" in r.stdout, r.stdout + r.stderr
+    assert sum(1 for x in root.glob("*/meta.json") if json.loads(x.read_text(encoding="utf-8")).get("task") == "T-13") == 3
+    (t / ".devkit-check").write_text("# 注释行\r\necho 项目自检; exit 0\r\n", encoding="utf-8")
+    r = worker("--executor", "kimi", str(repo), "写代码")
+    assert r.returncode == 0 and "自检: 通过（echo 项目自检; exit 0）" in r.stdout, r.stdout + r.stderr
+    r = worker("--executor", "kimi", str(repo), "写代码", DEVKIT_CHECK="-")
+    assert r.returncode == 0 and "自检" not in r.stdout, "DEVKIT_CHECK=- 关闭"
+    r = worker("--executor", "kimi", "--plan", str(repo), "方案")
+    assert "自检" not in r.stdout, "只读任务不跑自检"
+    (t / ".devkit-check").unlink()
 
     # ---- 超时：写代码留交接单；只读方案 auto 超时不标冷却、自动换下一个执行者重派 ----
     t0 = time.time()
@@ -259,4 +292,47 @@ with tempfile.TemporaryDirectory() as tmp:
     if SETTINGS_HASH:
         assert hashlib.sha256(SETTINGS.read_bytes()).hexdigest() == SETTINGS_HASH, "settings.json 被改了"
 
-print("PASS: 选执行者、DeepSeek 只用 Flash、冷却与换人、额度报错识别、kimi/ocr/deepseek 派活与续做、额度用完中途交接、清单、报错识别、并发加锁、只读作废、超时、长任务走文件、settings.json 未改")
+    # ---- 线上清单：auto 只在 Codex、Gemini 间选 ----
+    for k in ("fallback", "plan_fallback", "review_fallback"):
+        assert LIVE_REG[k] == ["gemini"], (k, LIVE_REG[k])
+
+    # ---- Antigravity 宿主策略：只能派 Codex，严禁 Claude/Gemini，满额退 75 ----
+    rc, out = pick("new", 50, executor="auto", DEVKIT_PLATFORM="antigravity")
+    assert rc == 0 and out[0] == "codex", (rc, out)
+    rc, out = pick("new", 95, executor="auto", DEVKIT_PLATFORM="antigravity")
+    assert rc == 75 and "禁止回落" in out[0], (rc, out)
+    for bad_ex in ("claude", "gemini", "kimi"):
+        rc, out = pick("new", 50, executor=bad_ex, DEVKIT_PLATFORM="antigravity")
+        assert rc == 2 and "只能派给 Codex" in out[0], (bad_ex, rc, out)
+    for bad_mod in ("claude-sonnet-5-5", "gemini-4-neon-high"):
+        rc, out = pick("new", 50, want=bad_mod, executor="auto", DEVKIT_PLATFORM="antigravity")
+        assert rc == 2 and "只能派给 Codex" in out[0], (bad_mod, rc, out)
+    assert route("next", "new", str(root), "codex", used=50, DEVKIT_PLATFORM="antigravity")[1] == ""
+
+    # ---- review/plan 优先选用更快的 neon-medium（有则用，无则回落 neon-high）----
+    (root / "_agy-models.txt").write_text("gemini-4-neon-high\ngemini-4-neon-medium\ngemini-4-hydrogen-medium\n", encoding="utf-8")
+    assert pick("review", 80)[1][:2] == ["gemini", "gemini-4-neon-medium"]
+    assert pick("plan", 80)[1][:2] == ["gemini", "gemini-4-neon-medium"]
+
+    # ---- .devkit-check 工作树指纹缓存复用（同指纹秒级跳过，改文件后失效重跑）----
+    hit_log = t / "gate-hits.txt"
+    gate_cmd = f"echo hit >> '{hit_log.as_posix()}'"
+    r1 = worker("--executor", "kimi", str(repo), "写代码", DEVKIT_CHECK=gate_cmd)
+    assert r1.returncode == 0 and "自检: 通过（" in r1.stdout and "指纹缓存复用" not in r1.stdout, r1.stdout + r1.stderr
+    r2 = worker("--executor", "kimi", str(repo), "写代码", DEVKIT_CHECK=gate_cmd)
+    assert r2.returncode == 0 and "指纹缓存复用" in r2.stdout, r2.stdout + r2.stderr
+    assert len(hit_log.read_text(encoding="utf-8").splitlines()) == 1, "同指纹二次应跳过重跑"
+    (repo / "changed-after-cache.txt").write_text("v2", encoding="utf-8")
+    r3 = worker("--executor", "kimi", str(repo), "写代码", DEVKIT_CHECK=gate_cmd)
+    assert r3.returncode == 0 and "指纹缓存复用" not in r3.stdout, r3.stdout + r3.stderr
+    assert len(hit_log.read_text(encoding="utf-8").splitlines()) == 2, "文件变动后缓存应失效"
+
+    # ---- 僵尸 running 记录自动清理 ----
+    stale_run = root / "20260101-000000-new-stale-999999"
+    stale_run.mkdir()
+    (stale_run / "meta.json").write_text(json.dumps({"status": "running", "pid": 999999, "started": "2026-01-01T00:00:00"}), encoding="utf-8")
+    rc, cleaned = route("cleanup", str(root))
+    assert rc == 0 and cleaned == "1", (rc, cleaned)
+    assert json.loads((stale_run / "meta.json").read_text(encoding="utf-8"))["status"] == "aborted"
+
+print("PASS: 选执行者、DeepSeek 只用 Flash、冷却与换人、额度报错识别、kimi/ocr/deepseek 派活与续做、额度用完中途交接、清单、报错识别、并发加锁、只读作废、自检闸门、指纹缓存、Antigravity只派Codex、僵尸清理、超时、长任务走文件、线上清单、settings.json 未改")

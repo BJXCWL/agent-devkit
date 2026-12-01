@@ -13,7 +13,7 @@
 | **1. Harness Engineering**<br>*(Guides × Sensors)* | 仅靠提示词劝导模型，上下文变长后频发越权改文件或裸跑重编译拖死宿主机 | **前馈 Guides**（8 个 SDLC 技能 + 5 层项目规则融合）+ **反馈 Sensors**（`hooks/hooks.json` + `guard.py` 确定性拦截层 + `capacity.py` 负载门禁） |
 | **2. Context Engineering**<br>*(Progressive Disclosure)* | 一次性塞入全部规范与工具导致注意力稀释（Lost-in-the-Middle）与重复计费 | **三层渐进式披露**：L1 Frontmatter（~80 tokens 精准正负触发）→ L2 `SKILL.md`（< 90 行主干步骤）→ L3 `references/` 与可执行 `scripts/*.py`（常驻 0 token） |
 | **3. Anti-Context-Rot Loop**<br>*(Fresh-Context / Ralph 模式)* | 多切片大需求在单一长会话内堆积数万字符日志，模型遗忘早期契约且不敢 `/clear` | **双落点任务切片账本（`ledger.py`）**：状态真源 + 项目内 `.devkit/tasks.md` 镜像（自动写入 `.git/info/exclude`），随时导出 **≤ 25 行续做胶囊** 跨 `/clear` 秒级接力 |
-| **4. Orchestrator-Workers**<br>*(薄中枢 × 厚执行)* | 让昂贵的主控模型既做架构又搜全仓、改样板代码、吃上千行报错堆栈 | **主会话（Claude Code / Codex / Gemini 等任一平台）仅掌管意图、契约与终审**；摸底/看图走 `worker.sh evidence`（`agy`），编码/测试走 `worker.sh implement`（`Codex → Gemini → Kimi → DeepSeek`），强制 ≤ 30 行压缩回报 |
+| **4. Orchestrator-Workers**<br>*(薄中枢 × 厚执行)* | 让昂贵的主控模型既做架构又搜全仓、改样板代码、吃上千行报错堆栈 | **主会话（Claude Code / Codex / Gemini 等任一平台）仅掌管意图、契约与终审**；摸底/看图走 `worker.sh evidence`（`agy`），跨文件编码/测试走 `worker.sh implement`（`Codex → Gemini`，交回前过 `.devkit-check` 自检闸门），单文件小改主会话直接改，强制 ≤ 30 行压缩回报 |
 | **5. Adversarial Verification**<br>*(反「自己批改自己作业」)* | 同一上下文既写代码又自审，产生强烈确认偏误与静默吞错漏检 | **双阶对抗审查（`/devkit:review`）**：先过 **Stage 1 规格与越界门**，再以攻击者视角跑 **Stage 2 故障注入四问**，配合 `ocr` 与异构模型交叉挑刺 + 置信度 ≥ 80 降噪 |
 | **6. Compound Engineering**<br>*(双向 Taste × 高信号复利)* | 每次踩坑随会话结束清零，或盲目往 `CLAUDE.md` 堆流水账造成新噪音 | **双向 Taste 校准**（学习个人品味 + 触红线时 Respect → Contrast → Co-Decide 抬升上限）+ **高信号 Compound Codify**（仅在返工 ≥ 2 次或查出隐式耦合时提议 1 行规则归档） |
 
@@ -37,9 +37,9 @@ flowchart TB
     end
 
     subgraph WORKERS["异构模型执行与独立验证池 (Multi-Model Pool)"]
-        W1["主力编码与断点交接<br/>agent-worker<br/>Codex → Gemini → Kimi → DeepSeek"]
+        W1["主力编码与断点交接<br/>agent-worker<br/>Codex → Gemini · 自检闸门"]
         W2["多模态只读取证<br/>agy --mode plan<br/>Gemini 4 (截图/长文/调用链)"]
-        W3["双阶独立对抗审查<br/>ocr + 异构 --review<br/>Spec Gate → Skeptic 四问"]
+        W3["双阶独立对抗审查<br/>异构 --review（Codex / Gemini）<br/>Spec Gate → Skeptic 四问"]
     end
 
     HUMAN <-->|"精炼契约 / ≤15行 Delta 回传"| HARNESS
