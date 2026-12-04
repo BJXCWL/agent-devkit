@@ -7,6 +7,7 @@ import hashlib
 import json
 import msvcrt
 import os
+import re
 import shlex
 import shutil
 import signal
@@ -27,6 +28,8 @@ MIN_AVAIL_GB = 1.5                        # first local build needs at least thi
 EXTRA_MIN_AVAIL_GB = 2.5                  # additional local builds need extra RAM headroom
 FULL_MIN_AVAIL_GB = 3.0                   # full suites / E2E need more RAM headroom
 REMOTE_MIN_AVAIL_GB = 0.6                 # remote API calls only pause near OOM
+IMPLEMENT_MIN_AVAIL_GB = 4.0              # a coding dispatch also runs builds and the self-check locally: one more needs this much free RAM
+IMPLEMENT_WAIT_SECONDS = 1800             # coding dispatches wait for RAM to free up instead of giving up after WAIT_SECONDS
 CPUS_PER_SLOT, GB_PER_SLOT = 4, 6         # hardware ceiling: min(logical CPUs / 4, RAM GB / 6)
 COMFORT_CPU, COMFORT_MEMORY = 50, 75      # load this low lets learned ceiling grow (75% on 32GB still leaves 8GB free)
 COMFORT_AVAIL_GB = 6.0                    # ample free RAM also counts as comfortable headroom
@@ -131,6 +134,18 @@ def pressure(data, running=0, lane_kind="normal"):
         if data["avail_gb"] < min_gb:
             return True
     return False
+
+
+def implement_ceiling(hw_cap):
+    override = os.environ.get("DEVKIT_IMPLEMENT_SLOTS", "")
+    if override.isdigit() and int(override) > 0:
+        return int(override)
+    return hw_cap
+
+
+def implement_min_gb():
+    override = os.environ.get("DEVKIT_IMPLEMENT_MIN_AVAIL_GB", "")
+    return float(override) if override.replace(".", "", 1).isdigit() else IMPLEMENT_MIN_AVAIL_GB
 
 
 def remote_ceiling(hw_cap):
@@ -490,10 +505,88 @@ def resolve(command):
     return [found or command[0], *command[1:]]
 
 
+# ---------- queue priority ----------
+# A project file `.devkit-priority` (nearest one walking up from the job's directory) lists
+# `<名称> = <正则>` lines; a job whose directory, git branch or DEVKIT_TASK matches one is high priority.
+# While a high-priority job waits, normal jobs of the same resource group (remote / local) yield to it.
+# DEVKIT_QUEUE_PRIORITY=high|normal overrides the file for one dispatch.
+PRIORITY_FILE = ".devkit-priority"
+
+
+def _git_branch(cwd):
+    for d in [cwd, *cwd.parents]:
+        dot = d / ".git"
+        try:
+            if dot.is_file():
+                text = dot.read_text(encoding="utf-8", errors="replace").strip()
+                gitdir = Path(text.split(":", 1)[1].strip()) if text.startswith("gitdir:") else None
+                head = (gitdir / "HEAD") if gitdir else None
+            elif dot.is_dir():
+                head = dot / "HEAD"
+            else:
+                continue
+            ref = head.read_text(encoding="utf-8", errors="replace").strip() if head else ""
+            return ref.rsplit("/", 1)[-1] if ref.startswith("ref:") else ""
+        except OSError:
+            return ""
+    return ""
+
+
+def priority_rules(cwd):
+    for d in [cwd, *cwd.parents]:
+        path = d / PRIORITY_FILE
+        if not path.is_file():
+            continue
+        rules = []
+        for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            line = raw.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            name, pattern = (part.strip() for part in line.split("=", 1))
+            try:
+                rules.append((name, re.compile(pattern, re.I)))
+            except re.error as error:
+                print(f"{path} 规则「{name}」正则无效，已跳过：{error}", file=sys.stderr)
+        return rules
+    return []
+
+
+def job_priority(env, cwd):
+    """(1, 名称) for a high-priority job, (0, "") otherwise."""
+    explicit = (env.get("DEVKIT_QUEUE_PRIORITY") or "").strip().lower()
+    if explicit in ("high", "1", "top"):
+        return 1, "指定"
+    if explicit in ("normal", "0", "low"):
+        return 0, ""
+    text = " ".join([str(cwd).replace("\\", "/"), _git_branch(cwd), env.get("DEVKIT_TASK") or ""])
+    for name, pattern in priority_rules(cwd):
+        if pattern.search(text):
+            return 1, name
+    return 0, ""
+
+
+def _group(lane_kind):
+    return "remote" if lane_kind == "remote" else "local"
+
+
+def yield_note(root, job):
+    """Reason to hold back a normal job while a higher-priority one waits in the same resource group."""
+    if job.get("priority", 0) > 0:
+        return None
+    ahead = [other for other in waiting_jobs(root)
+             if other.get("id") != job["id"] and other.get("priority", 0) > job.get("priority", 0)
+             and _group(other.get("lane", "normal")) == _group(job.get("lane", "normal"))]
+    if not ahead:
+        return None
+    names = "、".join(sorted({other.get("priority_label") or "优先" for other in ahead}))
+    return f"让行：{names}任务优先，{len(ahead)} 个在等"
+
+
 # ---------- status ----------
 
 def description(job, now):
-    line = (f"{job['session']} · {job['command']} · PID {job['pid']} · {job['cwd']}"
+    mark = f" · 优先（{job['priority_label']}）" if job.get("priority", 0) > 0 else ""
+    line = (f"{job['session']} · {job['command']}{mark} · PID {job['pid']} · {job['cwd']}"
             f" · 排队 {max(0, int(job.get('started', now) - job['queued']))} 秒")
     if "started" in job:
         line += f" · 运行 {max(0, int(now - job['started']))} 秒"
@@ -569,9 +662,11 @@ def effective_cap(state, hw_cap):
     return max(1, min(hw_cap, learned))
 
 
-def admission_note(root, hw_cap, running, learn=False, others=(), full=False, remote=False):
+def admission_note(root, hw_cap, running, learn=False, others=(), full=False, remote=False, implement=False):
     """Decide whether one more job may start in its lane.
     - remote lane (implement/evidence): IO-bound, isolated from local compile/test throttling.
+      Coding dispatches (implement) also run builds and the self-check here, so they are capped at the
+      hardware ceiling and another one starts only while IMPLEMENT_MIN_AVAIL_GB of RAM is free.
     - normal lane (targeted verify): dynamic learned ceiling + anti-pagefile-thrash RAM guard.
     - full lane (full suites/E2E): isolated single slot so it never blocks short runs or lowers normal cap."""
     state = read_json(root / "state.json")
@@ -587,6 +682,9 @@ def admission_note(root, hw_cap, running, learn=False, others=(), full=False, re
         if remote:
             return f"远程派工通道已占用 {n}/{cap}", None
         return (f"全量验证通道已占用 {n}/{cap}" if full else f"名额已满 {n}/{cap}"), None
+    writers = [j for j in running if j.get("command") == "agent-worker"] if implement else []
+    if implement and len(writers) >= implement_ceiling(hw_cap):
+        return f"写代码任务已占用 {len(writers)}/{implement_ceiling(hw_cap)}", None
     total = n + len(others)
     started_key = "remote_started" if remote else "started"
     if total and time.time() - state.get(started_key, 0) < ramp_seconds(lane_kind):
@@ -607,6 +705,9 @@ def admission_note(root, hw_cap, running, learn=False, others=(), full=False, re
             write_json(root / "state.json", {**state, "learned_cap": learned, "learned_at": time.time()})
     if busy:
         return "主机负载较高：" + summary(data), data
+    if writers and "avail_gb" in data and data["avail_gb"] < implement_min_gb():
+        return (f"可用内存 {data['avail_gb']} GB，已有 {len(writers)} 个写代码任务在跑，"
+                f"再开一个至少要 {implement_min_gb():g} GB（交回后还要在本机跑自检）"), data
     return None, data
 
 
@@ -739,29 +840,46 @@ def run(action, command):
         write_json(proof_path(root), {"command": cmd_label, "before": before, "after": revision(),
                    "exit": code, "duration": time.monotonic() - start, "ended": time.time()})
     if action == "verify" and env.get("DEVKIT_ACTIVE_JOB"):
-        # Called from inside a running local slot: reuse its slot directly.
-        # Called from inside a remote slot (e.g. Codex running tests): still check parent exists,
-        # and reuse slot only if outer already holds a local build slot; otherwise fall through to build lane.
+        # Called from inside a running local slot: reuse its slot directly (avoid self-deadlock).
+        # Called from inside a remote slot (e.g. Codex running tests): verify parent exists, then
+        # fall through to the local build lane so concurrent remote workers still queue on local builds.
+        active_id = env["DEVKIT_ACTIVE_JOB"]
+        parent_kind = None
         for _ in range(40):
-            for path in [*root.glob("slot-*.json"), *root.glob("full-*.json"), *root.glob("remote-*.json")]:
+            for path in [*root.glob("slot-*.json"), *root.glob("full-*.json")]:
                 parent = read_json(path)
-                if parent.get("id") == env["DEVKIT_ACTIVE_JOB"] and pid_alive(parent.get("owner", 0)):
-                    start, started_wall, before = time.monotonic(), time.time(), revision()
-                    code = subprocess.run(resolve(command), env=env).returncode
-                    verify_result(start, before, code)
-                    record_task_span(started_wall, 0.0, code)
-                    return code
+                if parent.get("id") == active_id and pid_alive(parent.get("owner", 0)):
+                    parent_kind = "local"
+                    break
+            if parent_kind:
+                break
+            for path in root.glob("remote-*.json"):
+                parent = read_json(path)
+                if parent.get("id") == active_id and pid_alive(parent.get("owner", 0)):
+                    parent_kind = "remote"
+                    break
+            if parent_kind:
+                break
             time.sleep(0.025)
-        print("当前调用不在活动任务内；请由外层会话在任务结束后验收。", file=sys.stderr)
-        return 75
+        if parent_kind == "local":
+            start, started_wall, before = time.monotonic(), time.time(), revision()
+            code = subprocess.run(resolve(command), env=env).returncode
+            verify_result(start, before, code)
+            record_task_span(started_wall, 0.0, code)
+            return code
+        if parent_kind is None:
+            print("当前调用不在活动任务内；请由外层会话在任务结束后验收。", file=sys.stderr)
+            return 75
     wait = os.environ.get("DEVKIT_WAIT_SECONDS", "")
-    deadline = time.monotonic() + (float(wait) if wait.replace(".", "", 1).isdigit() else WAIT_SECONDS)
+    default_wait = IMPLEMENT_WAIT_SECONDS if action == "implement" else WAIT_SECONDS
+    deadline = time.monotonic() + (float(wait) if wait.replace(".", "", 1).isdigit() else default_wait)
     job_lane = lane(action, command)
     full = job_lane == "full"
     remote = job_lane == "remote"
     job = {"id": uuid.uuid4().hex, "cwd": str(Path.cwd()), "pid": os.getpid(), "owner": os.getpid(),
            "session": env.get("DEVKIT_SESSION") or f"终端-{os.getppid()}",
            "queued": time.time(), "command": cmd_label, "lane": job_lane}
+    job["priority"], job["priority_label"] = job_priority(env, Path.cwd())
     ticket = root / f"wait-{job['id']}.json"
     write_json(ticket, job)
     previous = None
@@ -775,10 +893,14 @@ def run(action, command):
                     continue
                 try:
                     cap = ceiling()
-                    if remote:
+                    reason = yield_note(root, job)
+                    if reason:
+                        pass
+                    elif remote:
                         slot, slot_path, running = claim(root, remote_ceiling(cap), "remote")
                         others = ()
-                        reason, _ = admission_note(root, cap, running, learn=False, others=others, remote=True)
+                        reason, _ = admission_note(root, cap, running, learn=False, others=others, remote=True,
+                                                   implement=action == "implement")
                     else:
                         held, held_path, normals = claim(root, cap)
                         if full:
@@ -812,7 +934,7 @@ def run(action, command):
                 if time.monotonic() >= deadline:
                     print("本轮未启动。名额或主机负载恢复后可重新派工。", file=sys.stderr)
                     return 75
-                time.sleep(0.5 if reason.startswith(("名额已满", "全量验证通道", "远程派工通道")) else 2)
+                time.sleep(0.5 if reason.startswith(("名额已满", "全量验证通道", "远程派工通道", "写代码任务已占用", "让行")) else 2)
         ticket.unlink(missing_ok=True)
         if not remote:
             jobs_str = str(elastic_jobs(active_local_others, full=full))

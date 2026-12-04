@@ -17,7 +17,7 @@ argument-hint: "[目标提交、分支或验收条件]"
      - **测试真实性（Test Analyzer）**：是否验证了真实行为与故障边界（拒绝只测 Mock 走过场）；
      - **简洁度与项目规范**：过度抽象、重复判断或违背 `CLAUDE.md` / `AGENTS.md` 既有约定。
 3. **获取独立第二意见与深度查证**：
-   - 放 `run_in_background` 运行 `agent-worker --review <工作树> [基线分支] ["关注点"]`（按额度交给 Codex 或 Gemini 独立审查），获取不受当前上下文偏见影响的审查意见，逐条对照源码核实后再决定采纳或驳回。
+   - 放 `run_in_background` 运行 `agent-worker --task <号> --review <工作树> [基线分支] ["关注点"]`（按额度交给 Codex 或 Gemini 独立审查），获取不受当前上下文偏见影响的审查意见，逐条对照源码核实后再决定采纳或驳回。审查只报核实过、会让结果出错的问题；同一任务号最多两轮，第二轮只核对上一轮问题和新改的地方，第三轮被拒（退出码 2）后由你裁定剩下的意见；第二轮标「回摆」时停下交给用户。
    - 需要跨模块兼容推理或核查截图/设计稿时，从项目目录调用只读查证（复杂问题可设 `DEVKIT_AGY_MODEL=deep`）：
      ```bash
      bash "${CLAUDE_PLUGIN_ROOT}/scripts/worker.sh" evidence <<'DEVKIT_TASK'

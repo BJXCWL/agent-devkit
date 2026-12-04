@@ -6,7 +6,7 @@
           {
             "type": "command",
             "command": "python -X utf8 \"{{ROOT}}/scripts/route.py\" --platform codex",
-            "timeout": 5
+            "timeout": 30
           }
         ]
       }
@@ -18,7 +18,7 @@
           {
             "type": "command",
             "command": "python -X utf8 \"{{ROOT}}/scripts/guard.py\" pre --platform codex",
-            "timeout": 5
+            "timeout": 30
           }
         ]
       }

@@ -31,6 +31,9 @@ if [ -n "$FAKE_KIMI_QUOTA" ]; then sid=kimi-sess-2; else sid=kimi-sess; fi
 case "$KIMI_CODE_HOME" in *ds-home*) sid=ds-sess;; esac
 echo "{\\"type\\":\\"session\\",\\"session_id\\":\\"$sid\\"}"
 [ -z "$FAKE_SLEEP" ] || sleep "$FAKE_SLEEP"
+# 写代码时真改一个文件（零改动交回会判退出码 8）；方案 / 审查只读不写。FAKE_WRITE 给定内容，便于测指纹缓存
+case "$2" in *你是独立*) ;; *) if [ -n "$FAKE_WRITE" ]; then printf '%s' "$FAKE_WRITE" > work.txt; else echo "$$-$RANDOM" >> work.txt; fi;; esac
+[ -z "$FAKE_COMMIT" ] || { echo c > committed.txt; git add committed.txt; git -c user.email=t@t -c user.name=t commit -qm c; }
 if [ -n "$FAKE_KIMI_QUOTA" ]; then
   echo 'half done' > half.txt
   echo '{"role":"assistant","content":[{"type":"text","text":"已改完 half.txt 的前半部分，正准备写测试"}]}'
@@ -41,14 +44,17 @@ echo '{"role":"assistant","content":[{"type":"text","text":"kimi 交回"}]}'
 """
 FAKE_OCR = """#!/usr/bin/env bash
 echo "$@" > "$FAKE_ARGS"
-out=""; while [ $# -gt 0 ]; do [ "$1" = -o ] && out="$2"; shift; done
+out=""; rp=""; while [ $# -gt 0 ]; do [ "$1" = -o ] && out="$2"; [ "$1" = --repo ] && rp="$2"; shift; done
 [ -z "$FAKE_OCR_WRITE" ] || echo x > ocr-wrote.txt
+[ -z "$FAKE_OCR_PEEK" ] || { echo "repo=$rp"; cat "$rp/tracked.txt" "$rp/new.txt"; } > "$FAKE_OCR_PEEK"
+[ -z "$FAKE_MAIN_WRITE" ] || echo concurrent >> "$FAKE_MAIN_WRITE"
 printf 'Review complete: 1 finding(s)\\nsession id: ocr-sess-1234\\n' > "$out"
 """
 FAKE_AGY = """#!/usr/bin/env bash
 if [ "$1" = models ]; then printf 'gemini-4-neon-high\\tx\\ngemini-4-hydrogen-medium\\tx\\n'; exit 0; fi
 printf '%s' "$2" > "$FAKE_PROMPT"
 [ -z "$FAKE_AGY_SLEEP" ] || sleep "$FAKE_AGY_SLEEP"
+case "$2" in *你是独立*) ;; *) echo "$$-$RANDOM" >> work.txt;; esac
 if [ -n "$FAKE_AGY_QUOTA" ]; then
   echo 'half done' > half.txt
   echo '{"response":"已改完 half.txt 的前半部分，正准备写测试","conversation_id":"agy-sess-2","status":"FAILED"}'
@@ -248,6 +254,45 @@ with tempfile.TemporaryDirectory() as tmp:
     r = worker("--executor", "ocr", "--review", str(repo), used=30)
     assert r.returncode == 0, "没改文件的审查照常通过"
 
+    # ---- 审查快照：审查期间别的会话改原工作树，不再作废；快照内容 = HEAD + 未提交改动 + 未跟踪文件 ----
+    srepo = t / "srepo"
+    srepo.mkdir()
+    g = lambda *a: subprocess.run(["git", "-C", str(srepo), *a], check=True, capture_output=True)
+    g("init", "-q"); (srepo / "tracked.txt").write_text("v1\n"); g("add", "."); g("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init")
+    (srepo / "tracked.txt").write_text("v2-uncommitted\n"); (srepo / "new.txt").write_text("untracked\n")
+    peek = t / "peek.txt"
+    r = worker("--executor", "ocr", "--review", str(srepo), used=30,
+               FAKE_OCR_PEEK=peek.as_posix(), FAKE_MAIN_WRITE=(srepo / "tracked.txt").as_posix())
+    seen = peek.read_text()
+    assert r.returncode == 0 and "审查快照" in r.stderr and "作废" not in r.stderr, r.stdout + r.stderr
+    assert "v2-uncommitted" in seen and "untracked" in seen and "_snap" in seen, seen
+    assert (srepo / "tracked.txt").read_text() == "v2-uncommitted\nconcurrent\n", "原工作树的改动原样保留"
+    wl = subprocess.run(["git", "-C", str(srepo), "worktree", "list"], capture_output=True, text=True).stdout
+    assert "_snap" not in wl and not any((root / "_snap").iterdir()), "审查完快照要清掉：" + wl
+    r = worker("--executor", "ocr", "--review", str(srepo), used=30, FAKE_OCR_WRITE="1")
+    assert r.returncode == 3 and "作废" in r.stderr, "执行者自己在快照里写文件仍判作废"
+    r = worker("--executor", "ocr", "--review", str(srepo), used=30, DEVKIT_REVIEW_SNAPSHOT="0",
+               FAKE_MAIN_WRITE=(srepo / "tracked.txt").as_posix())
+    assert r.returncode == 3, "关掉快照时照旧按原工作树判"
+
+    # ---- 并行审查：交回后审查与自检同时跑，结果附在交回末尾；执行者期间带 DEVKIT_IN_EXECUTOR，自检不带 ----
+    envlog = t / "check-env.txt"
+    slow_check = f"echo in_executor=${{DEVKIT_IN_EXECUTOR:-0}} > '{envlog.as_posix()}'; sleep 3"
+    r = worker("--executor", "kimi", "--with-review", "--task", "T-20", str(srepo), "写代码", used=30,
+               DEVKIT_CHECK=slow_check, CW_REVIEW_EXECUTOR="ocr", FAKE_OCR_PEEK=peek.as_posix())
+    assert r.returncode == 0 and "自检: 通过" in r.stdout and "---- 独立审查" in r.stdout and "Review complete" in r.stdout, r.stdout + r.stderr
+    assert "in_executor=0" in envlog.read_text(), "自检不能继承执行者模式"
+    assert "执行者 ocr" in r.stdout.split("---- 独立审查")[1], "审查结果附在交回末尾"
+    runs20 = [json.loads(x.read_text(encoding="utf-8")) for x in root.glob("*/meta.json")]
+    assert any(m["mode"] == "review" and m.get("task") == "T-20" for m in runs20), "并行审查要留派工记录"
+    r = worker("--executor", "kimi", "--task", "T-21", str(srepo), "写代码", used=30, DEVKIT_CHECK="-")
+    assert "---- 独立审查" not in r.stdout, "不加 --with-review 不起审查"
+    start = subprocess.run(["git", "-C", str(srepo), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    r = worker("--executor", "kimi", "--with-review", "--task", "T-22", str(srepo), "写代码", used=30,
+               DEVKIT_CHECK="-", CW_REVIEW_EXECUTOR="ocr", FAKE_COMMIT="1")
+    assert r.returncode == 0 and "---- 独立审查" in r.stdout, r.stdout + r.stderr
+    assert f"--from {start}" in args_file.read_text(), "执行者自己提交了，审查要从派工前的版本审起"
+
     # ---- 自检闸门：交回后跑项目检查，没过把输出交回原会话接着修 ----
     once = "if [ -f fixed.flag ]; then echo ok; else touch fixed.flag; echo 缺少某某用例; exit 1; fi"
     r = worker("--executor", "kimi", "--task", "T-12", str(repo), "写代码", DEVKIT_CHECK=once)
@@ -260,6 +305,10 @@ with tempfile.TemporaryDirectory() as tmp:
     r = worker("--executor", "kimi", "--task", "T-13", str(repo), "写代码", DEVKIT_CHECK="echo 编译失败; exit 1")
     assert r.returncode == 5 and "自检: 没过" in r.stdout and "自动返工 2 轮" in r.stdout, r.stdout + r.stderr
     assert sum(1 for x in root.glob("*/meta.json") if json.loads(x.read_text(encoding="utf-8")).get("task") == "T-13") == 3
+    # 自检退出码 75 = 环境问题：不退回执行者返工，交回「自检: 环境问题」、退出码 6
+    r = worker("--executor", "kimi", "--task", "T-14", str(repo), "写代码", DEVKIT_CHECK="echo mvnd 常驻进程崩; exit 75")
+    assert r.returncode == 6 and "自检: 环境问题" in r.stdout and "自动返工" not in r.stdout, r.stdout + r.stderr
+    assert sum(1 for x in root.glob("*/meta.json") if json.loads(x.read_text(encoding="utf-8")).get("task") == "T-14") == 1
     (t / ".devkit-check").write_text("# 注释行\r\necho 项目自检; exit 0\r\n", encoding="utf-8")
     r = worker("--executor", "kimi", str(repo), "写代码")
     assert r.returncode == 0 and "自检: 通过（echo 项目自检; exit 0）" in r.stdout, r.stdout + r.stderr
@@ -295,8 +344,9 @@ with tempfile.TemporaryDirectory() as tmp:
     if SETTINGS_HASH:
         assert hashlib.sha256(SETTINGS.read_bytes()).hexdigest() == SETTINGS_HASH, "settings.json 被改了"
 
-    # ---- 线上清单：auto 只在 Codex、Gemini 间选 ----
-    for k in ("fallback", "plan_fallback", "review_fallback"):
+    # ---- 线上清单：写代码只派 Codex（不换人）；方案 / 审查让出时只交给 Gemini ----
+    assert LIVE_REG["fallback"] == [], ("fallback", LIVE_REG["fallback"])
+    for k in ("plan_fallback", "review_fallback"):
         assert LIVE_REG[k] == ["gemini"], (k, LIVE_REG[k])
 
     # ---- Antigravity 宿主策略：只能派 Codex，严禁 Claude/Gemini，满额退 75 ----
@@ -312,17 +362,33 @@ with tempfile.TemporaryDirectory() as tmp:
         assert rc == 2 and "只能派给 Codex" in out[0], (bad_mod, rc, out)
     assert route("next", "new", str(root), "codex", used=50, DEVKIT_PLATFORM="antigravity")[1] == ""
 
-    # ---- review/plan 优先选用更快的 neon-medium（有则用，无则回落 neon-high）----
+    # ---- review/plan 优先选用更快的 medium 档（Codex sol/medium；Gemini neon-medium）----
+    assert pick("review", 30)[1][0] == "codex" and pick("review", 30)[1][2] == "medium"
+    assert pick("plan", 30)[1][0] == "codex" and pick("plan", 30)[1][2] == "medium"
     (root / "_agy-models.txt").write_text("gemini-4-neon-high\ngemini-4-neon-medium\ngemini-4-hydrogen-medium\n", encoding="utf-8")
     assert pick("review", 80)[1][:2] == ["gemini", "gemini-4-neon-medium"]
     assert pick("plan", 80)[1][:2] == ["gemini", "gemini-4-neon-medium"]
 
+    # ---- 自检返工提示不得要求执行者内部重跑整套自检命令 ----
+    fp_a = route("fingerprint", str(repo))[1]
+    probe_f = repo / "fp-probe.txt"
+    probe_f.write_text("v1", encoding="utf-8")
+    fp_b = route("fingerprint", str(repo))[1]
+    assert fp_b != fp_a, "新增文件应改变指纹"
+    probe_f.write_text("v2", encoding="utf-8")
+    fp_c = route("fingerprint", str(repo))[1]
+    assert fp_c != fp_b, "修改文件内容应改变指纹"
+    probe_f.unlink()
+    fp_d = route("fingerprint", str(repo))[1]
+    assert fp_d == fp_a, "删回原状应恢复原指纹"
+
     # ---- .devkit-check 工作树指纹缓存复用（同指纹秒级跳过，改文件后失效重跑）----
     hit_log = t / "gate-hits.txt"
     gate_cmd = f"echo hit >> '{hit_log.as_posix()}'"
-    r1 = worker("--executor", "kimi", str(repo), "写代码", DEVKIT_CHECK=gate_cmd)
+    r1 = worker("--executor", "kimi", str(repo), "写代码", DEVKIT_CHECK=gate_cmd, FAKE_WRITE="cache-v1")
     assert r1.returncode == 0 and "自检: 通过（" in r1.stdout and "指纹缓存复用" not in r1.stdout, r1.stdout + r1.stderr
-    r2 = worker("--executor", "kimi", str(repo), "写代码", DEVKIT_CHECK=gate_cmd)
+    (repo / "work.txt").unlink()   # 执行者再写出同样内容：交回版本与上次自检通过的版本一致
+    r2 = worker("--executor", "kimi", str(repo), "写代码", DEVKIT_CHECK=gate_cmd, FAKE_WRITE="cache-v1")
     assert r2.returncode == 0 and "指纹缓存复用" in r2.stdout, r2.stdout + r2.stderr
     assert len(hit_log.read_text(encoding="utf-8").splitlines()) == 1, "同指纹二次应跳过重跑"
     (repo / "changed-after-cache.txt").write_text("v2", encoding="utf-8")

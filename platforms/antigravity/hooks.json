@@ -4,7 +4,7 @@
       {
         "type": "command",
         "command": "python -X utf8 scripts/route.py --platform antigravity",
-        "timeout": 5
+        "timeout": 30
       }
     ]
   },
@@ -16,7 +16,7 @@
           {
             "type": "command",
             "command": "python -X utf8 scripts/guard.py pre --platform antigravity",
-            "timeout": 5
+            "timeout": 30
           }
         ]
       }

@@ -15,13 +15,22 @@ Usage:
   python tools/devkit.py install <platform...|all> [--hooks] [--rules] [--force] [--dry-run] [--home DIR]
   python tools/devkit.py uninstall <platform...> [--dry-run] [--home DIR]
   python tools/devkit.py build <platform> --out DIR
+  python tools/devkit.py sync [--quiet] [--project DIR | --project-if-marked [DIR]] [--home DIR]
+      Refresh every host already installed on this machine from this checkout (Claude Code plugin cache
+      for a local-directory marketplace, Codex runtime/skills/rules block, Antigravity bundle), write only
+      what differs, and copy ~/.claude/CLAUDE.md into a marked block of ~/.codex/AGENTS.md and
+      ~/.gemini/GEMINI.md (plus a project's CLAUDE.md into its AGENTS.md) so every CLI follows one rule set.
+      Refuses to run when a source file is ciphertext (transparent-encryption software), so a broken
+      file never spreads to the other hosts.
 
 Platforms: claude, zcode, codex, gemini, antigravity, dsh
 """
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime as _dt
+import io
 import json
 import os
 import re
@@ -474,6 +483,183 @@ def build(platform: str, out: Path) -> None:
             plan.write(out / "hooks.json", render_template(f"{platform}/hooks.json", ctx))
 
 
+# ----------------------------------------------------------------------------------------------
+# sync: keep every installed host identical to this repo + the user's Claude Code rules
+# ----------------------------------------------------------------------------------------------
+SHARED_BEGIN = "<!-- agent-devkit:shared-rules:begin -->"
+SHARED_END = "<!-- agent-devkit:shared-rules:end -->"
+AGY_RULE_CAP = 24_000  # Antigravity truncates a single rule file beyond this many bytes
+
+
+def _encrypted(path: Path) -> bool:
+    """Transparent-encryption software may rewrite files as 4096 zero bytes + ciphertext."""
+    try:
+        with open(path, "rb") as fh:
+            head = fh.read(16)
+    except OSError:
+        return False
+    return len(head) == 16 and head == b"\0" * 16
+
+
+class SyncPlan(Plan):
+    """Plan that only writes what differs and prunes leftovers instead of wiping trees first."""
+
+    def __init__(self, quiet: bool):
+        super().__init__(dry_run=False)
+        self.quiet = quiet
+        self.changed: list[Path] = []
+        self.touched: set[Path] = set()
+        self.prune_roots: set[Path] = set()
+        self.bad_writes: list[Path] = []
+
+    def note(self, msg: str) -> None:
+        if not self.quiet:
+            print(msg)
+
+    def _land(self, path: Path, data: bytes) -> None:
+        self.touched.add(Path(os.path.abspath(path)))
+        if path.is_file() and path.read_bytes() == data:
+            return
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+        self.changed.append(path)
+        if data[:16] != b"\0" * 16 and _encrypted(path):
+            self.bad_writes.append(path)
+        self.note(f"更新 {path}")
+
+    def write(self, path: Path, content: str) -> None:
+        self._land(path, content.replace("\r\n", "\n").encode("utf-8"))
+
+    def copy(self, src: Path, dst: Path) -> None:
+        self._land(dst, src.read_bytes())
+
+    def remove_tree(self, path: Path, backup_root: Path | None = None) -> None:
+        if backup_root is not None:  # not ours: keep the installer's back-up-and-replace behaviour
+            return super().remove_tree(path, backup_root)
+        self.prune_roots.add(Path(os.path.abspath(path)))
+
+    def prune(self, keep_dirs: tuple[str, ...] = ("backups", "__pycache__")) -> None:
+        for root in sorted(self.prune_roots):
+            if not root.is_dir():
+                continue
+            for f in sorted(root.rglob("*"), reverse=True):
+                if any(part in keep_dirs for part in f.relative_to(root).parts):
+                    continue
+                if f.is_file() and Path(os.path.abspath(f)) not in self.touched:
+                    f.unlink()
+                    self.changed.append(f)
+                    self.note(f"删除多余文件 {f}")
+                elif f.is_dir() and not any(f.iterdir()):
+                    f.rmdir()
+
+
+def _sources_encrypted() -> list[Path]:
+    roots = [CORE, PLATFORM_DIR, REPO / "tools"]
+    return [p for r in roots for p in r.rglob("*") if p.is_file() and "__pycache__" not in p.parts and _encrypted(p)]
+
+
+def _claude_cache_dirs(home: Path) -> list[Path]:
+    """Claude Code install dirs of devkit whose marketplace is this very checkout (local-directory source)."""
+    try:
+        markets = json.loads((home / ".claude" / "plugins" / "known_marketplaces.json").read_text(encoding="utf-8"))
+        installed = json.loads((home / ".claude" / "plugins" / "installed_plugins.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    ours = {name for name, m in markets.items()
+            if (m.get("source") or {}).get("source") == "directory"
+            and os.path.normcase(os.path.abspath((m["source"].get("path") or ""))) == os.path.normcase(str(REPO))}
+    dirs = []
+    for key, entries in (installed.get("plugins") or {}).items():
+        plugin, _, market = key.partition("@")
+        if plugin == "devkit" and market in ours:
+            for e in entries:
+                p = Path(e.get("installPath") or "")
+                if p.is_dir() and (home / ".claude" / "plugins" / "cache") in p.parents:
+                    dirs.append(p)
+    return dirs
+
+
+def render_shared_rules(text: str, source: Path, label: str, worker: str, memory_index: Path | None) -> str:
+    text = text.replace("\r\n", "\n").strip("\n")
+    text = re.sub(r"/devkit:(\w+)", r"devkit-\1", text)
+    text = re.sub(r"\bdevkit:(\w+)", r"devkit-\1", text)
+    pre = [
+        f"> 本段由 `{posix(source)}` 自动同步（`python tools/devkit.py sync`），改规则改源文件，不改这里。",
+        f"> 原文写给 Claude Code，在 {label} 里按同义理解：Read / Grep / Glob 指本工具的读文件与搜索；"
+        "`run_in_background` 指后台运行；技能（Skill）指同名技能，devkit 技能叫 `devkit-<阶段>`，"
+        f"`worker.sh <动作>` 用 `python \"{worker}\" <动作>`；子 Agent 没有就自己做。",
+        "> 被上位 Agent 派活时（提示开头写明），以派活边界为准：本段里主会话的派工、合并、验收、ONES 流转等职责不适用。",
+    ]
+    if memory_index is not None and memory_index.is_file():
+        pre.append(f"> Claude Code 在本项目记下的偏好与事实：`{posix(memory_index)}`（一行一条，开工按需读相关条目，照做）。")
+    return "\n".join(pre) + "\n\n" + text
+
+
+def upsert_block(plan: Plan, path: Path, begin: str, end: str, body: str, top: bool) -> None:
+    block = f"{begin}\n{body.rstrip()}\n{end}\n"
+    old = path.read_text(encoding="utf-8").replace("\r\n", "\n") if path.exists() else ""
+    pat = re.compile(re.escape(begin) + r".*?" + re.escape(end) + r"\n?", re.S)
+    if pat.search(old):
+        new = pat.sub(lambda _: block, old)
+    elif top:
+        new = block + ("\n" + old if old else "")
+    else:
+        new = old + ("\n" if old and not old.endswith("\n") else "") + ("\n" if old else "") + block
+    plan.write(path, new)
+
+
+def _claude_memory_index(home: Path, project: Path) -> Path:
+    slug = re.sub(r"[^A-Za-z0-9]", "-", str(project))
+    return home / ".claude" / "projects" / slug / "memory" / "MEMORY.md"
+
+
+def sync(layout: Layout, plan: SyncPlan, project: Path | None, project_if_marked: bool) -> list[str]:
+    """Bring Claude Code's plugin cache, Codex and Antigravity up to date; returns warnings."""
+    warn: list[str] = []
+    home = layout.home
+    # 1) Claude Code's own copy (installed from this checkout as a local-directory marketplace)
+    for cache in _claude_cache_dirs(home):
+        for src in CORE.rglob("*"):
+            if src.is_file() and "__pycache__" not in src.parts:
+                plan.copy(src, cache / src.relative_to(CORE))
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out if plan.quiet else sys.stdout):
+        # 2) Codex: runtime + flat skills + rules block (hooks are trusted per-definition in Codex: left alone)
+        if (home / ".codex").is_dir():
+            install("codex", layout, plan, hooks=False, rules=(home / ".codex" / "AGENTS.md").exists(), force=False)
+            plan.prune_roots.add(Path(os.path.abspath(layout.runtime)))
+        # 3) Antigravity bundle
+        if (home / ".gemini" / "config" / "plugins" / "devkit").is_dir():
+            install("antigravity", layout, plan, hooks=False, rules=False, force=False)
+    # 4) one set of personal rules for every host
+    src = home / ".claude" / "CLAUDE.md"
+    if src.is_file():
+        text = src.read_text(encoding="utf-8")
+        targets = []
+        if (home / ".codex").is_dir():
+            targets.append((home / ".codex" / "AGENTS.md", "Codex", posix(layout.runtime / "scripts" / "worker.py")))
+        if (home / ".gemini").is_dir():
+            agy_root = layout.bundle_dir("antigravity")
+            targets.append((home / ".gemini" / "GEMINI.md", "Antigravity（agy）", posix(agy_root / "scripts" / "worker.py")))
+        for dst, label, worker in targets:
+            upsert_block(plan, dst, SHARED_BEGIN, SHARED_END, render_shared_rules(text, src, label, worker, None), top=True)
+    # 5) project rules: CLAUDE.md -> AGENTS.md (read by Codex and Antigravity)
+    if project is not None:
+        psrc, pdst = project / "CLAUDE.md", project / "AGENTS.md"
+        marked = pdst.is_file() and SHARED_BEGIN in pdst.read_text(encoding="utf-8")
+        if psrc.is_file() and (marked or not project_if_marked):
+            body = render_shared_rules(psrc.read_text(encoding="utf-8"), psrc, "Codex / Antigravity",
+                                       posix(layout.runtime / "scripts" / "worker.py"), _claude_memory_index(home, project))
+            upsert_block(plan, pdst, SHARED_BEGIN, SHARED_END, body, top=True)
+            if pdst.is_file() and pdst.stat().st_size > AGY_RULE_CAP:
+                warn.append(f"{pdst} 有 {pdst.stat().st_size} 字节，超过 Antigravity 单个规则文件 {AGY_RULE_CAP} 字节上限，尾部会被截断")
+    plan.prune()
+    if plan.bad_writes:
+        warn.append("这些文件写完后被加密软件改成了密文，对应工具读不了：" + "、".join(map(str, plan.bad_writes[:5]))
+                    + "（不要从 Antigravity 会话里跑同步；在 Claude Code 里重跑 `python tools/devkit.py sync`）")
+    return warn
+
+
 def main(argv: list[str] | None = None) -> int:
     for s in (sys.stdout, sys.stderr):
         try:
@@ -495,7 +681,35 @@ def main(argv: list[str] | None = None) -> int:
     b = sub.add_parser("build")
     b.add_argument("platform", choices=sorted(PLATFORMS))
     b.add_argument("--out", required=True)
+    s = sub.add_parser("sync", help="把本仓与 ~/.claude/CLAUDE.md 同步到已安装的 Claude Code 缓存、Codex、Antigravity")
+    s.add_argument("--home", default=str(Path.home()))
+    s.add_argument("--quiet", action="store_true", help="没变化不输出（会话开始钩子用）")
+    s.add_argument("--project", help="项目目录：把其 CLAUDE.md 同步进同目录 AGENTS.md 的共用段")
+    s.add_argument("--project-if-marked", nargs="?", const="", default=None,
+                   help="同 --project，但只在 AGENTS.md 已有共用段时更新；不给目录时取 CLAUDE_PROJECT_DIR 或当前目录")
     args = ap.parse_args(argv)
+
+    if args.cmd == "sync":
+        bad = _sources_encrypted()
+        if bad:
+            print("devkit sync 已停止：源目录里这些文件是密文（被加密软件改写），同步会把坏文件扩散到各工具："
+                  + "、".join(posix(p.relative_to(REPO)) for p in bad[:6])
+                  + "。先用 git 历史或会话记录还原明文再同步。")
+            return 3
+        layout = Layout(Path(args.home).resolve())
+        plan = SyncPlan(args.quiet)
+        project, if_marked = None, False
+        if args.project:
+            project = Path(args.project).resolve()
+        elif args.project_if_marked is not None:
+            project = Path(args.project_if_marked or os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()).resolve()
+            if_marked = True
+        warn = sync(layout, plan, project, if_marked)
+        if plan.changed:
+            print(f"devkit sync：{len(plan.changed)} 个文件已同步到 Claude Code / Codex / Antigravity（v{version()}）")
+        for w in warn:
+            print("devkit sync 警告：" + w)
+        return 2 if warn else 0
 
     if args.cmd == "list":
         layout = Layout(Path.home())

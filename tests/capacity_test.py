@@ -129,6 +129,26 @@ class CapacityTest(unittest.TestCase):
         self.assertIn("退出码 17", output)
         self.assertIn("执行名额 0/1", output)
 
+    def test_remote_nested_verify_queues_behind_local_build_slot(self):
+        # A remote implement worker running verify must NOT bypass a busy local build slot.
+        a, b = self.root / "local_busy", self.root / "remote_nested"
+        busy = self.hold(a, self.env)
+        try:
+            self.assertTrue(self.wait_for(a / "started"))
+            b.mkdir()
+            quick = dict(self.env, DEVKIT_WAIT_SECONDS="2")
+            res = subprocess.run(
+                [PY, str(scripts / "capacity.py"), "implement", *WORKER, "verify", *py("open('ran','w')")],
+                cwd=b, env=quick, capture_output=True, encoding="utf-8", timeout=30,
+            )
+            self.assertEqual(res.returncode, 75, res.stderr)
+            self.assertIn("名额已满", res.stderr)
+            self.assertFalse((b / "ran").exists())
+        finally:
+            (a / "finish").touch()
+            busy.wait(15)
+            busy.stderr.close()
+
     def hold(self, folder, env):
         folder.mkdir()
         code = ("from pathlib import Path; import time; Path('started').touch()\n"
@@ -310,6 +330,20 @@ class CapacityTest(unittest.TestCase):
             busy_build.wait(15)
             busy_build.stderr.close()
 
+    def test_extra_coding_dispatch_waits_for_free_ram(self):
+        # 写代码派工交回后还要在本机编译、跑自检：已有一个在跑时，可用内存不够就不再开新的
+        writer, reader = {"command": "agent-worker"}, {"command": "只读调查"}
+        self.seed(cpu=30, memory=90, avail_gb=2.0)
+        note, _ = capacity.admission_note(self.state, 4, [writer], remote=True, implement=True)
+        self.assertIn("可用内存 2.0 GB", note or "")
+        self.assertIsNone(capacity.admission_note(self.state, 4, [], remote=True, implement=True)[0], "第一个照开")
+        self.assertIsNone(capacity.admission_note(self.state, 4, [reader], remote=True, implement=True)[0], "只读调查不算")
+        self.assertIsNone(capacity.admission_note(self.state, 4, [writer], remote=True)[0], "只读调查本身不受限")
+        self.seed(cpu=30, memory=60, avail_gb=6.0)
+        self.assertIsNone(capacity.admission_note(self.state, 4, [writer], remote=True, implement=True)[0])
+        note, _ = capacity.admission_note(self.state, 2, [writer, writer], remote=True, implement=True)
+        self.assertIn("写代码任务已占用 2/2", note or "")
+
     def test_avail_gb_prevents_pagefile_thrashing(self):
         low_avail = {"source": "fixture", "cpu": 20, "memory": 70, "avail_gb": 1.0}
         self.assertTrue(capacity.pressure(low_avail, running=0, lane_kind="normal"))
@@ -422,6 +456,78 @@ class CapacityTest(unittest.TestCase):
         self.assertEqual(len(data["tasks"]), 1)
         self.assertEqual(data["tasks"][0]["title"], "New task")
         self.assertGreaterEqual(data["tasks"][0]["exec_sec"], 11.0)
+
+    def priority_project(self):
+        project = self.root / "proj"
+        (project / ".worktrees/p9-prepay-proto/web").mkdir(parents=True)
+        (project / ".worktrees/sample-ui/web").mkdir(parents=True)
+        (project / ".devkit-priority").write_text(
+            "# 注释行\n财务 = prepay|payment|817960\n", encoding="utf-8")
+        return project
+
+    def test_priority_matches_directory_branch_task_and_override(self):
+        project = self.priority_project()
+        fin = project / ".worktrees/p9-prepay-proto/web"
+        other = project / ".worktrees/sample-ui/web"
+        self.assertEqual(capacity.job_priority({}, fin), (1, "财务"))
+        self.assertEqual(capacity.job_priority({}, other), (0, ""))
+        self.assertEqual(capacity.job_priority({"DEVKIT_TASK": "817960-p7"}, other), (1, "财务"))
+        gitdir = self.root / "gitdir"
+        gitdir.mkdir()
+        (gitdir / "HEAD").write_text("ref: refs/heads/feat/payment-fix\n", encoding="utf-8")
+        (other / ".git").write_text(f"gitdir: {gitdir}\n", encoding="utf-8")
+        self.assertEqual(capacity.job_priority({}, other), (1, "财务"))
+        self.assertEqual(capacity.job_priority({"DEVKIT_QUEUE_PRIORITY": "normal"}, fin), (0, ""))
+        self.assertEqual(capacity.job_priority({"DEVKIT_QUEUE_PRIORITY": "high"}, self.root), (1, "指定"))
+
+    def test_normal_job_yields_only_to_higher_priority_in_same_group(self):
+        ahead = {"id": "fin", "owner": os.getpid(), "queued": time.time(), "lane": "remote",
+                 "priority": 1, "priority_label": "财务"}
+        (self.state / "wait-fin.json").write_text(json.dumps(ahead), encoding="utf-8")
+        note = capacity.yield_note(self.state, {"id": "me", "lane": "remote", "priority": 0})
+        self.assertIn("让行：财务任务优先", note)
+        self.assertIsNone(capacity.yield_note(self.state, {"id": "me", "lane": "normal", "priority": 0}))
+        self.assertIsNone(capacity.yield_note(self.state, {"id": "me2", "lane": "remote", "priority": 1}))
+
+    def test_waiting_priority_job_starts_before_earlier_normal_job(self):
+        project = self.priority_project()
+        holder = project / "holder"
+        holder.mkdir()
+        normal = project / ".worktrees/sample-ui/web"
+        fin = project / ".worktrees/p9-prepay-proto/web"
+        hold = ("from pathlib import Path; import time; Path('started').touch()\n"
+                "while not Path('finish').exists(): time.sleep(0.1)")
+        first = subprocess.Popen(WORKER + ["verify", *py(hold)], cwd=holder, env=self.env)
+        procs = [first]
+        try:
+            self.assertTrue(self.wait_for(holder / "started"))
+            second = subprocess.Popen(WORKER + ["verify", *py(hold)], cwd=normal, env=self.env,
+                                      stderr=subprocess.PIPE, encoding="utf-8")
+            procs.append(second)
+            self.assertIn("等待", second.stderr.readline())
+            third = subprocess.Popen(WORKER + ["verify", *py(hold)], cwd=fin, env=self.env,
+                                     stderr=subprocess.PIPE, encoding="utf-8")
+            procs.append(third)
+            self.assertIn("等待", third.stderr.readline())
+            self.assertIn("优先（财务）", self.status())
+            (holder / "finish").touch()
+            self.assertEqual(first.wait(10), 0)
+            self.assertTrue(self.wait_for(fin / "started"))
+            self.assertFalse((normal / "started").exists())
+            (fin / "finish").touch()
+            self.assertEqual(third.wait(10), 0)
+            self.assertTrue(self.wait_for(normal / "started"))
+            (normal / "finish").touch()
+            self.assertEqual(second.wait(10), 0)
+        finally:
+            for folder in (holder, normal, fin):
+                (folder / "finish").touch()
+            for proc in procs:
+                if proc.poll() is None:
+                    proc.kill()
+                proc.wait(10)
+                if proc.stderr:
+                    proc.stderr.close()
 
 
 if __name__ == "__main__":

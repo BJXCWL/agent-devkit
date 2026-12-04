@@ -7,7 +7,7 @@
             "type": "command",
             "name": "devkit-route",
             "command": "python -X utf8 \"{{ROOT}}/scripts/route.py\" --platform gemini",
-            "timeout": 5000
+            "timeout": 30000
           }
         ]
       }
@@ -20,7 +20,7 @@
             "type": "command",
             "name": "devkit-guard",
             "command": "python -X utf8 \"{{ROOT}}/scripts/guard.py\" pre --platform gemini",
-            "timeout": 5000
+            "timeout": 30000
           }
         ]
       }

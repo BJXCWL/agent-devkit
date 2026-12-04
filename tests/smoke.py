@@ -77,7 +77,7 @@ with tempfile.TemporaryDirectory() as tmp:
                 AGENT_WORKER_ROOT=str(root / "runs"))
     for key in ("DEVKIT_AGY_MODEL", "DEVKIT_TASK", "DEVKIT_RESUME"):
         base.pop(key, None)
-    task = "检查刷新\n输入包含 $(touch OOPS) 和 ' 引号"
+    task = "检查刷新 src/views/a.vue:12\n输入包含 $(touch OOPS) 和 ' 引号\n验收：a.test.ts 通过"
     fake_path = subprocess.run([BASH, "-c", 'cygpath -u "$1"', "_", str(bins)], capture_output=True,
                                text=True, check=True).stdout.strip()
 
@@ -98,13 +98,32 @@ with tempfile.TemporaryDirectory() as tmp:
     result = run("implement", DEVKIT_TASK="T-01")
     assert result.returncode == 0, result.stderr
     args, _, cwd = json.loads(result.stdout)
-    assert args[:2] == ["--task", "T-01"] and Path(args[2]).resolve() == repo.resolve()
+    assert args[:2] == ["--task", "T-01"] and Path(args[2]).resolve() == repo.resolve(), args   # 默认不带并行审查
     assert task in args[3] and "单 worker" in args[3], repr(args[3])
+    args, _, _ = json.loads(run("implement", DEVKIT_TASK="T-01", DEVKIT_WITH_REVIEW="1").stdout)
+    assert args[:3] == ["--task", "T-01", "--with-review"], args
+    # 派工单缺「文件:行号」或缺验收：拦下；DEVKIT_BRIEF_CHECK=0 放行；DEVKIT_WITH_REVIEW=0 不带并行审查
+    bad = run("implement", "把刷新修好")
+    assert bad.returncode == 2 and "文件:行号" in bad.stderr and "缺少验收" in bad.stderr, bad.stderr
+    # 派工单留着没定的点：拦下（执行者会零改动交回）；代码块里的问号不算
+    asking = run("implement", "改 src/views/a.vue:12\n币种口径待定\n验收：a.test.ts 通过")
+    assert asking.returncode == 2 and "没定的点" in asking.stderr and "币种口径待定" in asking.stderr, asking.stderr
+    # 动后端的单：缺数据情况、缺完成命令拦下；写全放行
+    be = "改 src/main/java/a/FooService.java:40\n验收：FooServiceTest 通过"
+    backend = run("implement", be, DEVKIT_WITH_REVIEW="0")
+    assert backend.returncode == 2 and "数据情况" in backend.stderr and "完成命令" in backend.stderr, backend.stderr
+    ok = run("implement", be + "\n数据情况：美元单、人民币单、退回重提\n完成命令：`mvn -q test -Dtest=FooServiceTest`",
+             DEVKIT_WITH_REVIEW="0")
+    assert ok.returncode == 0, ok.stderr
+    fenced = run("implement", "改 src/views/a.vue:12\n```\nconst ok = a ? b : c?\n```\n验收：a.test.ts 通过", DEVKIT_WITH_REVIEW="0")
+    assert fenced.returncode == 0, fenced.stderr
+    args, _, _ = json.loads(run("implement", "把刷新修好", DEVKIT_BRIEF_CHECK="0", DEVKIT_WITH_REVIEW="0").stdout)
+    assert "--with-review" not in args, args
     assert (repo / "result.txt").read_text() == "example patch"
     assert not (repo / "OOPS").exists()
 
-    args, _, _ = json.loads(run("implement", DEVKIT_RESUME="sid-1").stdout)
-    assert args[:2] == ["--resume", "sid-1"] and args[3] == task
+    args, _, _ = json.loads(run("implement", "按审查意见改", DEVKIT_RESUME="sid-1").stdout)
+    assert args[:2] == ["--resume", "sid-1"] and args[3] == "按审查意见改", args   # 返工不查派工单、默认不起并行审查
 
     args, stdin, _ = json.loads(run("evidence").stdout)
     assert args[0] == "--plan" and task in args[2] and stdin == ""

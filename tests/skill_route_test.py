@@ -44,9 +44,9 @@ def main():
         print(f"FAIL {p!r}: 期望 {want}，实际 {got}")
     hooks = json.loads(HOOKS.read_text(encoding="utf-8"))["hooks"]
     cmds = [h["command"] for e in hooks.get("UserPromptSubmit", []) for h in e["hooks"]]
-    if not any("route.py" in c for c in cmds):
-        fails.append("hooks.json 未注册 route.py")
-        print("FAIL hooks.json 未注册 UserPromptSubmit → route.py")
+    if any("route.py" in c for c in cmds):
+        fails.append("hooks.json 注册了 route.py")
+        print("FAIL Claude 插件 hooks.json 不注册 UserPromptSubmit → route.py（Claude Code / ZCode 不做提示词路由，技能靠描述自动匹配）")
     print(f"{len(CASES) - len(fails)}/{len(CASES)} 通过" if not fails else f"失败 {len(fails)} 条")
     sys.exit(1 if fails else 0)
 

@@ -169,8 +169,13 @@ task_args=()
 [[ -z ${DEVKIT_MODEL:-} ]] || task_args+=(--model "$DEVKIT_MODEL")
 
 if [[ "$action" == implement ]]; then
+  # 审查按整块功能做一次（做完后主会话跑 agent-worker --task <号> --review），派工默认不带并行审查；DEVKIT_WITH_REVIEW=1 才带
+  [[ "${DEVKIT_WITH_REVIEW:-0}" != 1 ]] || task_args+=(--with-review)
   if [[ -n ${DEVKIT_RESUME:-} ]]; then
     exec "$PY" "$runner" implement "${cw[@]}" "${task_args[@]}" --resume "$DEVKIT_RESUME" "$repo_w" "$brief"
+  fi
+  if ! msg=$(printf '%s' "$brief" | "$PY" "${runner%/*}/brief_check.py"); then
+    die "$msg" 2
   fi
   has_gate=0
   if [[ "${DEVKIT_CHECK:-}" != "-" ]]; then
@@ -187,7 +192,7 @@ if [[ "$action" == implement ]]; then
     fi
   fi
   if [[ "$has_gate" == 1 ]]; then
-    instruction="测试优先用单 worker 参数（如 jest --runInBand、vitest run --maxWorkers=1）跑受影响的聚焦单测与 lint 即可，不要在内部重复跑整套 verify.ps1 / 全量 typecheck（交回后外层 .devkit-check 自检闸门会自动统一校验，避免重复耗时）。聚焦测试直接同步跑完或等结束通知，不要反复轮询日志唤醒上下文。复用本工作树已在运行的开发服务。交回严格精简（≤30行）：起止代码版本、改动文件清单（每文件1行）、聚焦自测命令与退出码摘要、剩余风险，勿贴全量源码或长日志。"
+    instruction="优先直接打开任务单给出的锚点文件:行号与相关测试，避免整仓宽搜无关目录。测试优先用单 worker 参数（如 jest --runInBand、vitest run --maxWorkers=1）跑受影响的聚焦单测与 lint 即可，不要在内部重复跑全量 typecheck / 构建 / 裸跑全量 mvn -am（交回后外层 .devkit-check 自检闸门会在交回版本上跑全量，避免重复耗时）；项目验证脚本可以跑，在你这里会自动只跑相关测试与改动文件检查（环境变量 DEVKIT_IN_EXECUTOR=1）。聚焦测试直接同步跑完或等结束通知，不要反复轮询日志唤醒上下文。复用本工作树已在运行的开发服务。交回严格精简（≤30行）：起止代码版本、改动文件清单（每文件1行）、聚焦自测命令与退出码摘要、剩余风险，勿贴全量源码或长日志。"
   else
     instruction="测试优先用项目现有入口和单 worker 参数（如 jest --runInBand、vitest run --maxWorkers=1、playwright test --workers=1）；项目规定了验证脚本的用它。复用本工作树已在运行的开发服务。交回前自行跑通验收测试；交回严格精简（≤30行）：起止代码版本、改动文件清单（每文件1行）、自测命令与退出码摘要、剩余风险，勿贴全量源码或长日志。"
   fi

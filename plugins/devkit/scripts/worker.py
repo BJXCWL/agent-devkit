@@ -47,8 +47,10 @@ IMPLEMENT_INSTRUCTION = (
 )
 
 IMPLEMENT_INSTRUCTION_WITH_GATE = (
+    "优先直接打开任务单给出的锚点文件:行号与相关测试，避免整仓宽搜无关目录。"
     "测试优先用单 worker 参数（如 jest --runInBand、vitest run --maxWorkers=1）跑受影响的聚焦单测与 lint 即可，"
-    "不要在内部重复跑整套 verify.ps1 / 全量 typecheck（交回后外层 .devkit-check 自检闸门会自动统一校验，避免重复耗时）。"
+    "不要在内部重复跑全量 typecheck / 构建 / 裸跑全量 mvn -am（交回后外层 .devkit-check 自检闸门会在交回版本上跑全量，避免重复耗时）；"
+    "项目验证脚本可以跑，在你这里会自动只跑相关测试与改动文件检查（环境变量 DEVKIT_IN_EXECUTOR=1）。"
     "聚焦测试直接同步跑完或等结束通知，不要反复轮询日志唤醒上下文。复用本工作树已在运行的开发服务。"
     "交回严格精简（≤30行）：起止代码版本、改动文件清单（每文件1行）、聚焦自测命令与退出码摘要、剩余风险，勿贴全量源码或长日志。"
 )
@@ -421,12 +423,23 @@ def cmd_implement_or_evidence(action: str, argv: list[str]) -> int:
         env["DEVKIT_MODEL"] = ns.model
 
     if action == "implement":
+        # 并行审查：新派默认交回后起独立审查、与自检同时跑（DEVKIT_WITH_REVIEW=0 关；返工轮设 1 才开）
         if ns.resume:
+            if os.environ.get("DEVKIT_WITH_REVIEW") == "1":
+                task_args.append("--with-review")
             cmd = [
                 sys.executable, str(CAPACITY_PY), "implement",
                 *aw, *task_args, "--resume", ns.resume, repo_dir, brief,
             ]
         else:
+            if os.environ.get("DEVKIT_WITH_REVIEW", "1") != "0":
+                task_args.append("--with-review")
+            if os.environ.get("DEVKIT_BRIEF_CHECK") != "0":
+                sys.path.insert(0, str(Path(__file__).resolve().parent))
+                import brief_check
+                bad = brief_check.problems(brief)
+                if bad:
+                    die("派工单没过检查（补上再派；确实不适用时设 DEVKIT_BRIEF_CHECK=0）：\n" + "\n".join(f"- {x}" for x in bad), 2)
             instr = IMPLEMENT_INSTRUCTION_WITH_GATE if has_devkit_check(repo_dir) else IMPLEMENT_INSTRUCTION
             full_prompt = f"{instr}\n{brief}"
             cmd = [

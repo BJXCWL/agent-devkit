@@ -15,7 +15,7 @@ Agent DevKit 将 **任一主力 Agent 平台 × GPT（Codex）× Gemini × Kimi 
 [![Version](https://img.shields.io/badge/Version-0.8.0-10b981?style=flat-square)](plugins/devkit/.claude-plugin/plugin.json)
 [![License: MIT](https://img.shields.io/badge/License-MIT-f59e0b?style=flat-square)](LICENSE)
 
-[工程理论白皮书](docs/architecture.md) · [设计理念](#设计理念与多模型协作) · [多平台支持](#多平台支持) · [省额与抗腐烂](#省额协作薄中枢--厚执行) · [规则融合与 Taste 进化](#自有规则融合与双向-taste-进化) · [SDLC 全流程](#软件开发生命周期sdlc全流程) · [技能矩阵](#全生命周期技能矩阵) · [快速安装](#快速安装) · [离线测试](#离线测试)
+[工程理论白皮书](docs/architecture.md) · [设计理念](#设计理念与多模型协作) · [多平台支持](#多平台支持) · [分工与抗腐烂](#分工主会话主写--大块外派) · [规则融合与 Taste 进化](#自有规则融合与双向-taste-进化) · [SDLC 全流程](#软件开发生命周期sdlc全流程) · [技能矩阵](#全生命周期技能矩阵) · [快速安装](#快速安装) · [离线测试](#离线测试)
 
 </div>
 
@@ -49,8 +49,8 @@ Agent DevKit 将 **任一主力 Agent 平台 × GPT（Codex）× Gemini × Kimi 
 
 | 平台 | 安装方式 | 技能 | 自动路由钩子 | 安全护栏钩子 | 规则 / 上下文 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Claude Code** | 插件市场 `BJXCWL/agent-devkit` | `/devkit:*`（原生命名空间） | `UserPromptSubmit` | 可选（`guard.sh`） | 项目 `CLAUDE.md` |
-| **ZCode** | 同一插件市场（兼容 Claude 插件格式），或 `devkit.py install zcode` | `/devkit:*` 或 `devkit-*` | `UserPromptSubmit`（插件方式） | — | `~/.zcode/AGENTS.md`（`--rules`） |
+| **Claude Code** | 插件市场 `BJXCWL/agent-devkit` | `/devkit:*`（原生命名空间） | —（技能描述匹配） | 可选（`guard.sh`） | 项目 `CLAUDE.md` |
+| **ZCode** | 同一插件市场（兼容 Claude 插件格式），或 `devkit.py install zcode` | `/devkit:*` 或 `devkit-*` | —（技能描述匹配） | — | `~/.zcode/AGENTS.md`（`--rules`） |
 | **Codex** | `devkit.py install codex [--hooks] [--rules]` | `~/.codex/skills/devkit-*` | `UserPromptSubmit`（`--hooks`，需 `/hooks` 信任） | `PreToolUse` · `Bash` | `~/.codex/AGENTS.md`（`--rules`） |
 | **Gemini CLI** | `devkit.py install gemini` | 扩展内 `devkit-*` | `BeforeAgent` | `BeforeTool` | 扩展 `GEMINI.md` |
 | **Antigravity** | `devkit.py install antigravity` | 插件内 `devkit-*` | `PreInvocation` | `PreToolUse` | 插件 `rules/AGENTS.md` |
@@ -65,16 +65,15 @@ Agent DevKit 将 **任一主力 Agent 平台 × GPT（Codex）× Gemini × Kimi 
 
 ---
 
-## 省额协作：薄中枢 × 厚执行
+## 分工：主会话主写 × 大块外派
 
-Claude Code 额度消耗过快的根因几乎都来自**上下文膨胀**（在主会话里直读几十个文件、反复改代码、灌入上千行测试/报错日志，后续每轮对话都在重复为庞大历史买单）。  
-Agent DevKit 内置了 [handoff-protocol.md](plugins/devkit/references/handoff-protocol.md) 双向交接协议，把 Claude 的每一份额度精准留在**最高杠杆的决策层**：
+派一次从写单到收尾通常 20–40 分钟、一半要返工，所以主会话不只做决策，也是主力开发：已摸清的改动直接写；只有大块、可并行或要长时间试错的编码，以及大范围摸底、长日志和看图，才按 [handoff-protocol.md](plugins/devkit/references/handoff-protocol.md) 交给外部执行者，交回压缩成摘要，不撑大主会话上下文：
 
-| 环节 | 归属方 | 省额机制 |
+| 环节 | 归属方 | 做法 |
 | :--- | :---: | :--- |
-| **需求澄清 · 架构设计 · ADR 权衡 · 最终裁决** | **Claude Code** | 仅处理高信噪比摘要、核心 hunk 与关键取舍，保持主会话极瘦 |
+| **需求澄清 · 架构设计 · 最终裁决 · 已摸清的编码与修补** | **Claude Code** | 定方案；约 5 个文件、300 行以内的改动、缺陷修复、审查与验收意见直接写，改完跑项目验证 |
 | **大仓摸底（>3 个陌生文件）· 长日志 · 看图** | **`worker.sh evidence`** | 由 `agy` / `--plan` 在外部读完，仅回传精炼结论与精确 `文件:行号` |
-| **跨文件业务代码 · 前端样式 · 单测 / E2E 编写与调试** | **`worker.sh implement`** | 经 `agent-worker` 按 `Codex → Gemini` 外包；只动 1 个文件、约 30 行以内的小改动主会话直接改 |
+| **大块新功能 · 可并行的独立切片 · 长时间试错的编码与测试** | **`worker.sh implement`** | 经 `agent-worker` 派 Codex；可并行时主会话写最关键的一块，其余派出 |
 | **自测跑批 · 全量 Diff 初筛** | **自检闸门 + `agent-worker --review`** | 执行者交回后自动跑项目 `.devkit-check`，没过带输出回原会话返工（最多 2 轮），交回**压缩 ≤ 30 行**；独立审查先筛高置信度风险点，Claude 只复核关键 diff |
 | **跨 `/clear` 抗上下文腐烂 & 耗时考核** | **`worker.sh ledger` + `.devkit/tasks.md`** | 双落点任务账本（自动写 `.git/info/exclude`），`DEVKIT_TASK` 自动采集**总耗时 / 纯执行 / 排队等待 / 返工损耗**并落库 `task-metrics.jsonl`，`ledger stats` 按任务类型考核 P50/P90 与提速瓶颈；`ledger capsule` 导出 ≤25 行跨会话胶囊 |
 | **确定性边界护栏（Hooks Effect Boundary）** | **`hooks.json` + `guard.py`** | 原生 `PreToolUse` / `PostToolUse` 毫秒级阻断高危 Git 命令、保护敏感文件，并在高内存水位下自动将裸跑重编译引流至 `worker.sh verify` |
@@ -129,7 +128,7 @@ Agent DevKit 内置了 [handoff-protocol.md](plugins/devkit/references/handoff-p
 
 ## 全生命周期技能矩阵
 
-插件内置 **8 个自动触发技能（7 阶段 SDLC + 1 个 Taste 进化）** 与 **4 个运维评审命令（Commands）**。直接用自然语言提出对应诉求即可自动匹配（`UserPromptSubmit` 钩子 `route.py` 按关键词判断环节并提示调用对应技能，技能清单说明被截断时也能路由），也可随时通过斜杠命令显式调用：
+插件内置 **8 个自动触发技能（7 阶段 SDLC + 1 个 Taste 进化）** 与 **4 个运维评审命令（Commands）**。直接用自然语言提出对应诉求即可自动匹配（Claude Code / ZCode 靠技能描述匹配；Codex、Gemini CLI、Antigravity 另有 `route.py` 钩子按关键词提示），也可随时通过斜杠命令显式调用：
 
 | 阶段 | 技能 / 命令 | 触发方式 | 核心最佳实践（融合业界标杆） | 关键产出物 | 底层调用与模型策略 |
 | :--- | :--- | :---: | :--- | :--- | :--- |
@@ -203,7 +202,7 @@ Agent DevKit 内置了 [handoff-protocol.md](plugins/devkit/references/handoff-p
 
 ### 2. ZCode
 
-在 ZCode「设置 → 插件 → 添加市场」填 `BJXCWL/agent-devkit` 后安装 `devkit`（ZCode 兼容 Claude 插件格式，含自动路由钩子）。不想走市场时也可用下方脚本安装为 `~/.zcode/skills/devkit-*`，两种方式二选一，避免技能重复。
+在 ZCode「设置 → 插件 → 添加市场」填 `BJXCWL/agent-devkit` 后安装 `devkit`（ZCode 兼容 Claude 插件格式）。不想走市场时也可用下方脚本安装为 `~/.zcode/skills/devkit-*`，两种方式二选一，避免技能重复。
 
 ### 3. Codex / Gemini CLI / Antigravity / DeepSeek Harness
 
@@ -221,6 +220,8 @@ python tools/devkit.py install zcode --rules       # ZCode 不走插件市场时
 - 技能、脚本与引用文档按平台渲染后写入各自目录（见上方[多平台支持](#多平台支持)表）；Codex / ZCode / DeepSeek Harness 共用运行时目录 `~/.local/share/agent-devkit`。
 - Codex 的新钩子需要在 Codex 中运行 `/hooks` 审查并信任后才生效。
 - 更新：`git pull` 后重新执行同一条 `install`；卸载：`python tools/devkit.py uninstall <平台...>`。
+- 多个工具一起用时：`python tools/devkit.py sync` 把本仓刷新到本机已装的 Claude Code（本地目录市场的插件缓存）、Codex、Antigravity，只写有变化的文件；同时把 `~/.claude/CLAUDE.md` 同步成 `~/.codex/AGENTS.md`、`~/.gemini/GEMINI.md` 开头的共用段，`--project <目录>` 再把项目 `CLAUDE.md` 同步进同目录 `AGENTS.md`，各工具守同一套规则。Claude Code 插件在每次开会话时自动跑一次（`DEVKIT_SYNC=off` 关闭）；源文件被加密软件改成密文时拒绝同步，不把坏文件扩散出去。
+- 看提速效果：`python plugins/devkit/scripts/speed_report.py --since <改动上线时间> [--queue <验证脚本写的排队记录.jsonl>]`，按分界时间对比改前改后的写代码首轮耗时、自检与审查耗时、返工轮数、一次通过率和重型步骤排队。
 
 ### 4. 首检与日常使用
 
@@ -366,7 +367,7 @@ agent-devkit/
 │       ├── .claude-plugin/
 │       │   └── plugin.json           # devkit 插件元信息（v0.8.0）
 │       ├── hooks/
-│       │   └── hooks.json            # UserPromptSubmit 技能自动路由注册
+│       │   └── hooks.json            # SessionStart 宿主同步注册
 │       ├── commands/
 │       │   ├── adapt.md                           # /devkit:adapt 扫描已有规则并生成最小适配草稿
 │       │   ├── brief.md                           # /devkit:brief 生成架构 + 原型单文件 HTML 评审台

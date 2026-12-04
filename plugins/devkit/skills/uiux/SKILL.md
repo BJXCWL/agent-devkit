@@ -12,7 +12,7 @@ $ARGUMENTS
 本技能融合 **Shape-Then-Build（先定形再编码）**、**角色化设计迭代（需求→信息架构→视觉 Token→可交互原型→局部精调）**、**AI 模板味（AI Slop）自检** 与 **Web Interface 工程红线**。需要核查完整视觉反模式、色彩排版与 A11y/表单/动效审计项时，先读取同目录下的 [web-ui-checklist.md](references/web-ui-checklist.md)。
 
 1. **扎根产品语境与盘点现有设计系统（Ground & Audit Tokens）**：
-   - 遵循 `${CLAUDE_PLUGIN_ROOT}/references/handoff-protocol.md` 省额原则：Claude 专注视觉方案、Token 约束与验收把关；现有组件库/样式系统跨多文件盘点走 `DEVKIT_AGY_MODEL=quick worker.sh evidence`，页面/样式编码与迭代全部经 `worker.sh implement`（`DEVKIT_MODEL=visual`）外包，不在 Claude 主会话中大段手写前端代码。
+   - 遵循 `${CLAUDE_PLUGIN_ROOT}/references/handoff-protocol.md` 省额原则：Claude 专注视觉方案、Token 约束与验收把关；现有组件库/样式系统跨多文件盘点走 `DEVKIT_AGY_MODEL=quick worker.sh evidence`，已摸清的页面与样式改动 Claude 直接写，整页新做或多页面成批还原才经 `worker.sh implement`（`DEVKIT_MODEL=visual`）派出。
    - 先识别产品领域、目标用户与页面首要任务；全面盘点项目已有主题配置、CSS 变量 / Design Tokens、字体、间距网格、组件库与断点规范。
    - 已有成熟设计系统时**严格复用现有 Token 与组件**，杜绝风格割裂；全新页面须针对主题做刻意、克制、有辨识度的视觉决策，绝不套用通用 AI 默认模板。
 2. **多模态查证设计稿与原型截图（Evidence First）**：
@@ -30,7 +30,7 @@ $ARGUMENTS
    - **自检闸门**：对照 [web-ui-checklist.md](references/web-ui-checklist.md) 审视方案——若任何部分像是「换个提示词也会生成的默认套路」，先修正并说明调整原因，再进入实现。
    - **可视化原型标注闭环**：产出独立 HTML 原型供人确认 Taste 时，使用 `bash "${CLAUDE_PLUGIN_ROOT}/scripts/worker.sh" brief prototype <原型.html> -o <review.html> --open`（即 `/devkit:brief`）注入零侵入标注浮层——用户可在真实交互、悬停标组件、区域框选与原地改文案间无缝切换，并一键复制精确到 DOM 锚点的 Delta 修订包回传。
 4. **组件隔离实现与局部迭代（Visual Tier Implementation）**：
-   - 按单一组件或独立视图隔离派工，支持后续针对局部元素精准迭代而不推倒整页；经共享名额池调用 `worker.sh implement` 并切至 `visual` 档位：
+   - 按单一组件或独立视图隔离实现，支持后续针对局部元素精准迭代而不推倒整页；常规改动直接写，整页新做或成批还原经共享名额池调用 `worker.sh implement` 并切至 `visual` 档位：
      ```bash
      DEVKIT_TASK=T-01 DEVKIT_MODEL=visual bash "${CLAUDE_PLUGIN_ROOT}/scripts/worker.sh" implement <<'DEVKIT_TASK'
      写明目标组件/页面、复用 Token 契约、状态矩阵、Web Interface 工程红线、参考素材路径与验收标准

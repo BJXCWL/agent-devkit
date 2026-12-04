@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -302,6 +303,63 @@ def test_install_idempotent():
         ok(len(backups) == 1 and (agy / ".agent-devkit.json").is_file(), f"agy backup once: {backups}")
         ok(not (home / ".local" / "state" / "agent-devkit").exists(),
            "installer must never create state/agent-devkit (would orphan a legacy claude-devkit state dir)")
+
+
+def test_sync_hosts():
+    """sync: one rule source for every host, write-only-what-differs, refuse to spread ciphertext."""
+    with tempfile.TemporaryDirectory() as tmp:
+        home = Path(tmp) / "home"
+        (home / ".claude").mkdir(parents=True)
+        (home / ".claude" / "CLAUDE.md").write_text("# 全局\n- 走 `devkit:dev`，用 `/devkit:status` 看名额。\n", encoding="utf-8")
+        (home / ".codex").mkdir()
+        (home / ".codex" / "AGENTS.md").write_text("# Codex 专用\n## 被上位 Agent 派活时\n- 保留\n## 规则文件\n", encoding="utf-8")
+        (home / ".gemini" / "config" / "plugins" / "devkit").mkdir(parents=True)
+        (home / ".gemini" / "config" / "plugins" / "devkit" / ".agent-devkit.json").write_text("{}", encoding="utf-8")
+        (home / ".gemini" / "config" / "plugins" / "devkit" / "stale.txt").write_text("old", encoding="utf-8")
+        (home / ".gemini" / "GEMINI.md").write_text("# agy 专用\n- 边做边说\n", encoding="utf-8")
+        proj = Path(tmp) / "proj"
+        proj.mkdir()
+        (proj / "CLAUDE.md").write_text("# 项目\n- 合 uat 自己做\n", encoding="utf-8")
+        (proj / "AGENTS.md").write_text("# Codex 专用项目规则\n", encoding="utf-8")
+        mem = home / ".claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(proj.resolve())) / "memory"
+        mem.mkdir(parents=True)
+        (mem / "MEMORY.md").write_text("- 偏好\n", encoding="utf-8")
+
+        r = devkit_cli("sync", "--home", str(home), "--project", str(proj))
+        ok(r.returncode == 0, r.stdout + r.stderr)
+        codex = (home / ".codex" / "AGENTS.md").read_text(encoding="utf-8")
+        ok(codex.startswith("<!-- agent-devkit:shared-rules:begin -->") and "`devkit-dev`" in codex
+           and "devkit-status" in codex and not re.search(r"(?<![\w-])/?devkit:\w", codex), codex[:400])
+        ok("## 被上位 Agent 派活时\n- 保留" in codex and codex.count("agent-devkit:begin") == 1, "host-only part and devkit block kept")
+        gem = (home / ".gemini" / "GEMINI.md").read_text(encoding="utf-8")
+        ok("Antigravity" in gem and "- 边做边说" in gem and "走 `devkit-dev`" in gem, gem[:400])
+        agy = home / ".gemini" / "config" / "plugins" / "devkit"
+        ok((agy / "skills" / "devkit-dev" / "SKILL.md").is_file() and not (agy / "stale.txt").exists(), "agy bundle refreshed, leftovers pruned")
+        ok((home / ".codex" / "skills" / "devkit-review" / "SKILL.md").is_file(), "codex skills installed")
+        pa = (proj / "AGENTS.md").read_text(encoding="utf-8")
+        ok("合 uat 自己做" in pa and "# Codex 专用项目规则" in pa and "MEMORY.md" in pa, pa)
+
+        r = devkit_cli("sync", "--home", str(home), "--quiet", "--project", str(proj))
+        ok(r.returncode == 0 and r.stdout.strip() == "", f"second sync is a no-op: {r.stdout}")
+        (home / ".claude" / "CLAUDE.md").write_text("# 全局\n- 新规则\n", encoding="utf-8")
+        other = Path(tmp) / "unmarked"
+        other.mkdir()
+        (other / "CLAUDE.md").write_text("# x\n", encoding="utf-8")
+        (other / "AGENTS.md").write_text("# 仓库自带\n", encoding="utf-8")
+        r = devkit_cli("sync", "--home", str(home), "--quiet", "--project-if-marked", str(other))
+        ok("新规则" in (home / ".codex" / "AGENTS.md").read_text(encoding="utf-8") and "已同步" in r.stdout, r.stdout)
+        ok((other / "AGENTS.md").read_text(encoding="utf-8") == "# 仓库自带\n", "unmarked project AGENTS.md is never touched")
+
+        # a ciphertext source file must stop the sync before anything is written
+        clone = Path(tmp) / "clone"
+        for sub in ("plugins", "platforms", "tools"):
+            shutil.copytree(ROOT / sub, clone / sub, ignore=shutil.ignore_patterns("__pycache__"))
+        (clone / "plugins" / "devkit" / "scripts" / "route.py").write_bytes(b"\0" * 4096 + b"cipher")
+        before = (home / ".codex" / "AGENTS.md").read_text(encoding="utf-8")
+        r = subprocess.run([sys.executable, "-X", "utf8", str(clone / "tools" / "devkit.py"), "sync", "--home", str(home)],
+                           capture_output=True, text=True, encoding="utf-8", timeout=120)
+        ok(r.returncode == 3 and "密文" in r.stdout and "route.py" in r.stdout, r.stdout + r.stderr)
+        ok((home / ".codex" / "AGENTS.md").read_text(encoding="utf-8") == before, "nothing written when a source is ciphertext")
 
 
 def test_diagram_tool():
