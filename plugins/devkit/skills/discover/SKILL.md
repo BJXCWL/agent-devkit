@@ -9,7 +9,7 @@ $ARGUMENTS
 
 开工先读项目 `CLAUDE.md` / `AGENTS.md` 的「devkit 适配」节（格式见 `${CLAUDE_PLUGIN_ROOT}/references/project-adapter.md`）：节里写了的环节（规模、产物、审核门、提问）按项目写的执行，没写的按本技能默认做；项目的事实类技能照常加载。若本机存在 Taste 档案，按 `${CLAUDE_PLUGIN_ROOT}/references/taste-loop.md` 适配个人偏好，并在触碰工程红线时用 Respect → Contrast → Co-Decide 校准。
 
-本技能融合 **Spec-Driven Development（规格驱动开发）**、**Constitution 对齐** 与 **分级澄清访谈**，全程**只读，不修改业务代码**，把重复的需求梳理自动化，让人只聚焦关键产品判断与 Taste 取舍：
+本技能融合 **Spec-Driven Development（规格驱动开发）**、**Constitution 对齐** 与 **分级澄清访谈**，全程**只读，不修改业务代码**，把重复的需求梳理自动化，让人只聚焦业务领域的判断（口径、范围、优先级、用户可见行为）；架构与实现问题不问人，按 `${CLAUDE_PLUGIN_ROOT}/references/sdlc-templates.md` §0.5 由 Agent 自我讨论定案：
 
 1. **先探查现状与项目宪章（Explore & Constitution Check）**：
    - 先读 `CLAUDE.md` / `AGENTS.md`、已有裁定记录与核心入口；大仓检索先用文件名/关键字定位，再按行范围精读，不把整仓源码盲目灌入上下文。
@@ -27,7 +27,7 @@ $ARGUMENTS
      - 目标与成功指标（解决谁的什么问题）
      - 范围与非目标（In / Out of Scope）
      - 异常与边界路径（空态、权限、并发、失败兜底）
-     - 兼容性与红线（数据迁移、存量接口兼容、安全/性能约束）
+     - 兼容性与红线的业务后果（存量数据怎么算、旧入口还认不认、用户能接受的等待与延迟）；怎么迁移、怎么兼容、怎么提速由 Agent 定
    - 存在多种合理产品切入方向时，先给 2–3 套简明切入思路供用户按个人 Taste 选定。
    - **问还是按假设继续**：先查项目的裁定记录、`CLAUDE.md` / `AGENTS.md`、代码和只读环境，查得到就引用、不问。仍无答案时，命中下面任一条才问，拿不准按命中处理：
      - 口径冲突：已生效的裁定、需求文档、原型、代码、线上事实中有两处互相矛盾（点名冲突的两处，不静默改任何一边）；

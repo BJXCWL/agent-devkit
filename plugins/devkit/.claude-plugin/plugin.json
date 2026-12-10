@@ -1,6 +1,6 @@
 {
   "name": "devkit",
-  "version": "0.8.2",
+  "version": "0.8.3",
   "description": "多平台生产级 Agent Harness 与 SDLC 套件（Claude Code / ZCode 原生插件，Codex / Gemini CLI / Antigravity / DeepSeek Harness 经 tools/devkit.py 渲染安装）：原生 Hooks 确定性护栏、跨 /clear 抗腐烂任务账本（.devkit/tasks.md）、本地双通道验证限流、双阶对抗审查与双向 Taste 复利进化。",
   "author": {
     "name": "BJXCWL"

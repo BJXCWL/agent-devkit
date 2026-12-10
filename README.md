@@ -11,7 +11,7 @@ Agent DevKit 将 **7 阶段软件开发生命周期（SDLC）技能**、**确定
 
 [![Platforms](https://img.shields.io/badge/Platforms-Claude%20Code%20%7C%20ZCode%20%7C%20Codex%20%7C%20Gemini%20CLI%20%7C%20Antigravity%20%7C%20DeepSeek%20Harness-6366f1?style=flat-square)](#多平台支持)
 [![SDLC Suite](https://img.shields.io/badge/SDLC-9%20Skills%20%2B%204%20Commands%20%2B%20Hooks-0ea5e9?style=flat-square)](#全生命周期技能矩阵)
-[![Version](https://img.shields.io/badge/Version-0.8.2-10b981?style=flat-square)](plugins/devkit/.claude-plugin/plugin.json)
+[![Version](https://img.shields.io/badge/Version-0.8.3-10b981?style=flat-square)](plugins/devkit/.claude-plugin/plugin.json)
 [![License: MIT](https://img.shields.io/badge/License-MIT-f59e0b?style=flat-square)](LICENSE)
 
 [工程理论白皮书](docs/architecture.md) · [业界调研](docs/research/2026-12-10-vibe-coding-与开发套件调研.md) · [设计理念](#设计理念与单会话闭环) · [多平台支持](#多平台支持) · [规则融合与 Taste 进化](#自有规则融合与双向-taste-进化) · [SDLC 全流程](#软件开发生命周期sdlc全流程) · [技能矩阵](#全生命周期技能矩阵) · [快速安装](#快速安装) · [离线测试](#离线测试)
@@ -28,7 +28,7 @@ Agent DevKit 将 **7 阶段软件开发生命周期（SDLC）技能**、**确定
 
 - **DevKit 守住工程下限**：通过 7 个自动触发的 SDLC 技能（需求调研、架构设计、前端 UI/UX、开发实现、系统化 Debug、全层测试、对抗审查），把资深团队的研发纪律直接内置到每一次对话中，**抹平不同使用者的操作经验差距**。
 - **单会话端到端闭环**：不做复杂耗时的跨模型派工与交接，当前会话直接完成摸底、设计、编码、验证与双阶自审；借助任务切片账本（`ledger`）跨 `/clear` 防上下文腐烂，借助本地双通道名额池（`capacity.py`）防多会话编译测试互相打爆机器。
-- **人来决定产品上限**：每个人的审美、产品直觉与技术 Taste 都是独一无二的，你把精力全部投入到**评估、修正并拍板 Agent 给出的方案**上。
+- **人来决定业务，Agent 自决架构**：业务口径、范围、优先级和用户看得到的行为由你拍板；模块划分、技术选型、数据结构、性能手段等架构取舍由 Agent 先立论、再由不带上下文的反方驳论、按证据与可逆性裁决并写决策记录，你随时可以否决，但不必逐条批准（见 [`sdlc-templates.md`](plugins/devkit/references/sdlc-templates.md) §0.5）。
 
 ---
 

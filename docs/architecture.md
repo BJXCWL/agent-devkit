@@ -23,8 +23,8 @@
 ```mermaid
 flowchart TB
     subgraph HUMAN["人类高杠杆决策面 (Taste & Judgment)"]
-        H1["意图与边界拍板<br/>(/devkit:discover)"]
-        H2["架构取舍 & HTML 图文批注<br/>(/devkit:architect + /devkit:brief)"]
+        H1["业务口径与边界拍板<br/>(/devkit:discover)"]
+        H2["架构自决记录：可否决、不必审批<br/>(/devkit:architect + /devkit:brief)"]
         H3["视觉原型悬停标注 & 原地改字<br/>(/devkit:uiux + /devkit:brief)"]
     end
 
@@ -61,3 +61,7 @@ flowchart TB
 
 4. **为什么不学多角色 / 多子智能体编排（BMAD、GSD 式）？**
    - 交接文档和调度状态会把审核负担转回人身上；验证速度才是交付瓶颈。devkit 用单会话 + 账本胶囊解决上下文腐烂，只在审查时借用全新上下文做独立反驳。翻盘条件：单会话装不下一个切片成为常态。调研依据见 [2026-12-10 Vibe Coding 理论演进与开发套件调研](research/2026-12-10-vibe-coding-与开发套件调研.md)。
+
+5. **为什么架构由 Agent 自决，业务才交给人？**
+   - 人的稀缺资源是注意力，验证才是交付瓶颈。业务口径只有人知道，答错要返工；架构取舍可以用代码、实测和小样证伪，交给人拍板只是把 Agent 能做的判断转成人的阅读负担。
+   - 防 Agent 自说自话靠结构而不是靠审批：立论 → 不带上下文的反方驳论 → 按证据与可逆性裁决（最多两轮，分歧时选更可逆的）→ 决策记录带翻盘条件。架构选择一旦带出用户可见的后果（延迟、可用性、成本、不可逆迁移），翻译成业务问题交人。规则见 `sdlc-templates.md` §0.5。
