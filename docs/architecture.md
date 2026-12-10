@@ -10,10 +10,10 @@
 
 | 理论支柱 | 解决的核心失效模式 | `agent-devkit` 工程落点 |
 | :--- | :--- | :--- |
-| **1. Harness Engineering**<br>*(Guides × Sensors)* | 仅靠提示词劝导模型，上下文变长后频发越权改文件或裸跑重编译拖死宿主机 | **前馈 Guides**（9 个 SDLC / 画图 / Taste 技能 + 5 层项目规则融合）+ **反馈 Sensors**（`hooks/hooks.json` + `guard.py` 确定性拦截层 + `capacity.py` 负载门禁） |
+| **1. Harness Engineering**<br>*(Guides × Sensors)* | 仅靠提示词劝导模型，上下文变长后频发越权改文件或裸跑重编译拖死宿主机；同一类错反复出现 | **前馈 Guides**（9 个 SDLC / 画图 / Taste 技能 + 5 层项目规则融合）+ **反馈 Sensors**（`hooks/hooks.json` + `guard.py` 确定性拦截层 + `capacity.py` 负载门禁）；犯第二次就修外壳：检查 > 改结构 > 文字规则（`taste-loop.md` §4），规则文件保持「地图」体量（`/devkit:adapt` 体检） |
 | **2. Context Engineering**<br>*(Progressive Disclosure)* | 一次性塞入全部规范与工具导致注意力稀释（Lost-in-the-Middle）与重复计费 | **三层渐进式披露**：L1 Frontmatter（~80 tokens 精准正负触发）→ L2 `SKILL.md`（< 90 行主干步骤）→ L3 `references/` 与可执行 `scripts/*.py`（常驻 0 token） |
-| **3. Anti-Context-Rot Loop**<br>*(Fresh-Context / Ralph 模式)* | 多切片大需求在单一长会话内堆积数万字符日志，模型遗忘早期契约且不敢 `/clear` | **双落点任务切片账本（`ledger.py`）**：状态真源 + 项目内 `.devkit/tasks.md` 镜像（自动写入 `.git/info/exclude`），随时导出 **≤ 25 行续做胶囊** 跨 `/clear` 秒级接力 |
-| **4. Adversarial Verification**<br>*(反确认偏误自审)* | 顺着写代码思路扫一眼 diff，漏检边界条件与静默吞错 | **双阶对抗审查（`/devkit:review`）**：先过 **Stage 1 规格与越界门**，再以攻击者视角跑 **Stage 2 故障注入四问** + 置信度 ≥ 80 降噪 |
+| **3. Anti-Context-Rot Loop**<br>*(Fresh-Context / Ralph 模式)* | 多切片大需求在单一长会话内堆积数万字符日志，模型遗忘早期契约且不敢 `/clear` | **双落点任务切片账本（`ledger.py`）**：状态真源 + 项目内 `.devkit/tasks.md` 镜像（自动写入 `.git/info/exclude`），随时导出 **≤ 25 行续做胶囊**（含启动与验证命令）跨 `/clear` 秒级接力；上下文过半即换会话，验证通过才能标完成 |
+| **4. Adversarial Verification**<br>*(反确认偏误自审)* | 顺着写代码思路扫一眼 diff，漏检边界条件与静默吞错 | **双阶对抗审查（`/devkit:review`）**：先过 **Stage 1 规格与越界门**，再以攻击者视角跑 **Stage 2 故障注入四问** + 置信度 ≥ 80 降噪；平台支持时交给只拿到 diff 与 AC 的全新上下文审查，超大 diff 先拆再审 |
 | **5. Compound Engineering**<br>*(双向 Taste × 高信号复利)* | 每次踩坑随会话结束清零，或盲目往 `CLAUDE.md` 堆流水账造成新噪音 | **双向 Taste 校准**（学习个人品味 + 触红线时 Respect → Contrast → Co-Decide 抬升上限）+ **高信号 Compound Codify**（仅在返工 ≥ 2 次或查出隐式耦合时提议 1 行规则归档） |
 
 ---
@@ -58,3 +58,6 @@ flowchart TB
 
 3. **为什么坚持零第三方依赖（Python 标准库 + Bash）？**
    - 开发套件本身不能成为新的环境负担。无需 `npm install` 或 `pip install`，克隆即用，冷启动毫秒级，且离线回归套件（`smoke.py`、`capacity_test.py`、`skill_route_test.py`、`platform_test.py`、`eval_suite.py`）可在无网络环境下 100% 验证通过。
+
+4. **为什么不学多角色 / 多子智能体编排（BMAD、GSD 式）？**
+   - 交接文档和调度状态会把审核负担转回人身上；验证速度才是交付瓶颈。devkit 用单会话 + 账本胶囊解决上下文腐烂，只在审查时借用全新上下文做独立反驳。翻盘条件：单会话装不下一个切片成为常态。调研依据见 [2026-12-10 Vibe Coding 理论演进与开发套件调研](research/2026-12-10-vibe-coding-与开发套件调研.md)。

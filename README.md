@@ -11,10 +11,10 @@ Agent DevKit 将 **7 阶段软件开发生命周期（SDLC）技能**、**确定
 
 [![Platforms](https://img.shields.io/badge/Platforms-Claude%20Code%20%7C%20ZCode%20%7C%20Codex%20%7C%20Gemini%20CLI%20%7C%20Antigravity%20%7C%20DeepSeek%20Harness-6366f1?style=flat-square)](#多平台支持)
 [![SDLC Suite](https://img.shields.io/badge/SDLC-9%20Skills%20%2B%204%20Commands%20%2B%20Hooks-0ea5e9?style=flat-square)](#全生命周期技能矩阵)
-[![Version](https://img.shields.io/badge/Version-0.8.1-10b981?style=flat-square)](plugins/devkit/.claude-plugin/plugin.json)
+[![Version](https://img.shields.io/badge/Version-0.8.2-10b981?style=flat-square)](plugins/devkit/.claude-plugin/plugin.json)
 [![License: MIT](https://img.shields.io/badge/License-MIT-f59e0b?style=flat-square)](LICENSE)
 
-[工程理论白皮书](docs/architecture.md) · [设计理念](#设计理念与单会话闭环) · [多平台支持](#多平台支持) · [规则融合与 Taste 进化](#自有规则融合与双向-taste-进化) · [SDLC 全流程](#软件开发生命周期sdlc全流程) · [技能矩阵](#全生命周期技能矩阵) · [快速安装](#快速安装) · [离线测试](#离线测试)
+[工程理论白皮书](docs/architecture.md) · [业界调研](docs/research/2026-12-10-vibe-coding-与开发套件调研.md) · [设计理念](#设计理念与单会话闭环) · [多平台支持](#多平台支持) · [规则融合与 Taste 进化](#自有规则融合与双向-taste-进化) · [SDLC 全流程](#软件开发生命周期sdlc全流程) · [技能矩阵](#全生命周期技能矩阵) · [快速安装](#快速安装) · [离线测试](#离线测试)
 
 </div>
 

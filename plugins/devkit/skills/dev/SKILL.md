@@ -13,15 +13,17 @@ $ARGUMENTS
    - 若上游已有 `discover` 规格、`architect` 方案或 `uiux` 设计约束，严格继承其契约；需求为空或关键边界不清时先按 `discover` 的判据决定问还是按假设继续。
    - 读项目约定、相关入口与已有测试，记录 `git status`、原有 diff（含暂存）及未跟踪文件。先找现有实现、调用方、数据模型、相邻测试和相似写法，没找到现有实现不动手写新代码。
    - 用一句话写出目标行为，列出可观察的通过条件；复杂改动按依赖拆成每步可独立验证的原子切片，优先复用现有实现与测试入口。
+   - **试做模式**：用户要的是一次性原型或技术验证时，可跳过 TDD 与切片账本快速试做；产物放临时目录或独立分支并在汇报里标明「试做」，不合入主线；要转正式实现时回到本流程重写。
 2. **多步切片账本与抗上下文腐烂（Fresh-Context Task Ledger）**：
    - 简单改动直接实现；多步大需求用 `bash "${CLAUDE_PLUGIN_ROOT}/scripts/worker.sh" ledger init "<目标>" [--spec ...] [--plan ...]` 与 `ledger add T-01 "<切片目标>" [--kind backend|frontend|uiux|bugfix|test|refactor|arch|config] --files ... --verify ...` 登记切片（自动同步可读镜像 `.devkit/tasks.md` 并写入 `.git/info/exclude`，零 Git 脏文件）；若已存在 `.devkit/tasks.md` 直接读取接续。
    - 每个切片包含同一功能的完整闭环（前端、后端与对应测试一起对齐，接口路径、字段名、类型和取值逐项一致）。
-   - 每完成 ≥2 个切片或上下文变重时，运行 `bash "${CLAUDE_PLUGIN_ROOT}/scripts/worker.sh" ledger capsule` 生成 ≤25 行续做胶囊并建议用户 `/clear` 开启零腐烂新会话续做。
+   - 每完成 ≥2 个切片、上下文用量过半或开始堆积长日志时，运行 `bash "${CLAUDE_PLUGIN_ROOT}/scripts/worker.sh" ledger capsule` 生成 ≤25 行续做胶囊并建议用户 `/clear` 开启零腐烂新会话续做；胶囊里写明启动与验证命令，新会话不用重新摸索怎么跑。上下文越长质量越差，宁可早换会话，不要硬撑。
 3. **TDD 增量实现与同批收口（Code Incrementally & TDD First）**：
    - 新行为逻辑与缺陷修复优先采用 **TDD（先写失败测试 → 最小实现通过 → 必要清理）**，禁止无验证的大跨度堆砌。
    - 改前先列全需同步修改的同类入口、契约测试与配置，避免改漏；测试数据按真实业务组合覆盖（如多币种、退回重提、同对象多单、空值），不只跑一条理想数据。
    - 改动若触及查询语句（SQL、Mapper），在允许的只读测试库实跑验证；审查或验收指出的问题先补失败用例再修复，改完复跑回归。
-   - 每完成一个切片，记录进度 `bash "${CLAUDE_PLUGIN_ROOT}/scripts/worker.sh" ledger done T-01 --note "..."`（返工记 `ledger rework`）；若同一切片返工 ≥2 次或发现未记载陷阱，按 `taste-loop.md` §4 在收尾提议沉淀 1 行规则。
+   - 每完成一个切片，先在最终版本上跑它登记的验证命令，退出码为 0 才记 `bash "${CLAUDE_PLUGIN_ROOT}/scripts/worker.sh" ledger done T-01 --note "<命令与结果>"`；未验证或失败一律记 `ledger rework`，不标完成。同一切片返工 ≥2 次或发现未记载陷阱，按 `taste-loop.md` §4 在收尾提议沉淀，优先写成检查而不是文字规则。
+   - **控制单次 diff 体量**：一次交给人审的手写 diff 软上限约 400 行（生成文件、锁文件除外），超了按切片拆成多次提交或多个合并请求——人读懂和验证的速度才是交付瓶颈。
 4. **限流验证与读 diff 自审（Verify & Self-Review）**：
    - 运行项目适配节指定的验证命令，或经共享名额池执行 `bash "${CLAUDE_PLUGIN_ROOT}/scripts/worker.sh" verify <命令> [参数...]`（`verify.ps1` 自动直跑不重复占名额；自动单 worker 限流）。遇到长输出只截关键结果与失败摘要（如 `tail -n 60`），不把整段日志灌进上下文。
    - 读实际 `git diff`（含暂存和新增文件）和上下游调用点，区分已有用户改动；核对规格符合度、正确性与静默失败、边界条件与测试覆盖，必要时切入 `/devkit:review` 做双阶对抗式自审，项目适配节写了审查与机检命令的一并跑完。
