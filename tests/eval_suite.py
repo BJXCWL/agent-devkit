@@ -114,16 +114,16 @@ def test_guard_golden_matrix() -> None:
         assert r.returncode == 2 and expected_err in r.stderr, f"漏拦 {payload}: rc={r.returncode} stderr={r.stderr}"
 
     # Must ALLOW (exit 0 — zero false positives)
-    heredoc_brief = (
-        'DEVKIT_TASK=T-01 bash "${CLAUDE_PLUGIN_ROOT}/scripts/worker.sh" implement <<\'DEVKIT_TASK\'\n'
+    heredoc_note = (
+        "cat <<'DOC'\n"
         "严禁执行 git reset --hard 或 rm -rf /；改完自行跑 mvn test 验收。\n"
-        "DEVKIT_TASK"
+        "DOC"
     )
     must_allow = [
         ({"tool_name": "Bash", "tool_input": {"command": "git checkout -b feat/ledger"}}, high_ram),
         ({"tool_name": "Bash", "tool_input": {"command": "git checkout HEAD -- src/single_file.py"}}, high_ram),
         ({"tool_name": "Bash", "tool_input": {"command": "git push --force-with-lease origin feat/ledger"}}, high_ram),
-        ({"tool_name": "Bash", "tool_input": {"command": heredoc_brief}}, high_ram),
+        ({"tool_name": "Bash", "tool_input": {"command": heredoc_note}}, high_ram),
         ({"tool_name": "Bash", "tool_input": {"command": 'bash "${CLAUDE_PLUGIN_ROOT}/scripts/worker.sh" verify mvn test'}}, high_ram),
         ({"tool_name": "Bash", "tool_input": {"command": "pwsh .ai/verify.ps1"}}, high_ram),
         ({"tool_name": "Write", "tool_input": {"file_path": "/srv/app/.env.example"}}, high_ram),
@@ -276,7 +276,7 @@ def test_public_hygiene_gate() -> None:
 
     for rel in tracked:
         p = ROOT / rel
-        if p.suffix.lower() in {".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".woff2"}:
+        if not p.is_file() or p.suffix.lower() in {".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".woff2"}:
             continue
         text = p.read_text(encoding="utf-8", errors="replace")
         for rx, label in forbidden_regexes:

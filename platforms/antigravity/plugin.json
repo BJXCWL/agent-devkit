@@ -1,7 +1,7 @@
 {
   "name": "devkit",
   "version": "{{VERSION}}",
-  "description": "多模型 SDLC 全生命周期工程套件（agent-devkit 的 Antigravity 适配层）：12 个技能 + PreInvocation 自动路由 + PreToolUse 安全护栏 + 跨平台 worker.py，与本机 Claude Code / Codex / ZCode / Gemini CLI / DeepSeek Harness 共享名额池与任务账本。",
+  "description": "多平台 SDLC 全生命周期工程套件（agent-devkit 的 Antigravity 适配层）：13 个技能 + PreInvocation 自动路由 + PreToolUse 安全护栏 + 跨平台 worker.py，与本机 Claude Code / Codex / ZCode / Gemini CLI / DeepSeek Harness 共享本地验证名额池与任务账本。",
   "logo": "assets/logo.svg",
   "author": {
     "name": "BJXCWL"

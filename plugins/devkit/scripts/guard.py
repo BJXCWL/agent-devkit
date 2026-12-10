@@ -7,6 +7,9 @@ Enforces computational safety rails outside the LLM reasoning loop (<25ms, stdli
      blocks with a copy-pasteable `worker verify ...` command under RAM pressure (>=85% or <4GB
      free), or emits a lightweight reminder when RAM headroom is ample.
   3. `post` phase: emits an anti-context-rot reminder when shell output exceeds 12,000 chars.
+  4. Antigravity only: denies writing `.py` files (write tools or shell redirection/copies) and running
+     devkit install/sync/build. On hosts with transparent-encryption endpoint software, files an
+     Antigravity session writes come out encrypted and every other agent reads ciphertext.
 
 Platform dialects (pick with `--platform`, or let the payload shape decide):
   claude / zcode / codex / dsh   PreToolUse,  stdin {"tool_name","tool_input"}; block = exit 2 + stderr
@@ -71,7 +74,7 @@ HEAVY_BUILD_RE = re.compile(
 )
 
 BYPASS_VERIFY_RE = re.compile(
-    r"(?:worker\.(?:sh|py)[\"']?\s+(?:verify|implement|evidence|clean|brief|review|aw)|verify\.ps1\b|agent-worker\b)"
+    r"(?:worker\.(?:sh|py)[\"']?\s+(?:verify|clean|brief|ledger|status|doctor)|verify\.ps1\b)"
 )
 
 # Shell tools: Claude/ZCode/Codex `Bash`, Antigravity `run_command`, Gemini CLI `run_shell_command`.
@@ -81,6 +84,41 @@ WRITE_TOOLS = {
     "write_file", "replace",                                                         # Gemini CLI
     "edit_file", "write_to_file", "replace_file_content", "multi_replace_file_content",  # Antigravity
 }
+
+
+ENCRYPTED_WRITE_REASON = (
+    "Antigravity 写出的 Python 文件会被本机加密软件加密，Claude Code、Codex 读到的全是乱码；"
+    "devkit 的安装、同步也会把这些密文带进三家插件目录。改 Python 或跑 devkit 安装、同步，请回 Claude Code 或 Codex 会话做。"
+)
+PY_PATH_RE = re.compile(r"\.pyw?$", re.I)
+SHELL_PY_WRITE_RES = (
+    re.compile(r">>?\s*['\"]?[^\s'\"|;&<>]+\.pyw?['\"]?(?=\s|$|[;|&)])", re.I),
+    re.compile(r"(?:^|[\s;&|(])(?:Set-Content|Add-Content|Out-File|Copy-Item|Move-Item|cp|mv|copy|move|tee)\b"
+               r"[^\n;|&]*\.pyw?(?=\s|$|['\";|&)])", re.I),
+    re.compile(r"devkit\.py['\"]?\s+(?:install|uninstall|sync|build)\b", re.I),
+)
+
+
+def write_target(args: dict) -> str:
+    return str(
+        args.get("file_path") or args.get("path") or args.get("Path")
+        or args.get("TargetFile") or args.get("notebook_path") or ""
+    ).replace("\\", "/")
+
+
+def deny_encrypted_writes(hook: "Hook") -> None:
+    """Antigravity: block anything that would leave an encrypted `.py` behind (see module doc, item 4)."""
+    if hook.platform != "antigravity":
+        return
+    tool, args = extract_tool(hook.payload)
+    if tool in WRITE_TOOLS:
+        target = write_target(args)
+        if PY_PATH_RE.search(target):
+            hook.deny(f"{ENCRYPTED_WRITE_REASON}（目标：{target}）")
+    elif tool in SHELL_TOOLS:
+        scanned = strip_embedded_blocks(command_of(args))
+        if any(p.search(scanned) for p in SHELL_PY_WRITE_RES):
+            hook.deny(ENCRYPTED_WRITE_REASON)
 
 
 def strip_embedded_blocks(cmd: str) -> str:
@@ -235,10 +273,7 @@ def handle_pre(hook: Hook, mode: str) -> None:
     tool, args = extract_tool(hook.payload)
 
     if tool in WRITE_TOOLS:
-        raw_path = str(
-            args.get("file_path") or args.get("path") or args.get("Path")
-            or args.get("TargetFile") or args.get("notebook_path") or ""
-        ).replace("\\", "/")
+        raw_path = write_target(args)
         for pat, reason in PROTECTED_FILE_PATTERNS:
             if pat.search(raw_path):
                 hook.deny(f"{reason}（目标：{raw_path}）")
@@ -298,7 +333,7 @@ def handle_post(hook: Hook) -> None:
         hook.allow()
     hook.nudge(
         f"[devkit anti-rot] 上一条命令输出达 {len(text):,} 字符已进入主会话上下文。"
-        "后续大范围检索或长日志请外包给 worker evidence 或用 `tail`/`grep`/`Select-Object -Last` 截断；"
+        "后续长日志或宽范围检索请用 `tail`/`grep`/`Select-Object -Last` 截断过滤；"
         "完成当前切片后建议运行 worker ledger capsule 并清空 / 压缩会话保鲜上下文。",
         "PostToolUse",
     )
@@ -326,7 +361,11 @@ def main(argv: list[str] | None = None) -> None:
 
     in_worker = (os.environ.get("DEVKIT_IN_WORKER") or "").strip().lower() in ("1", "true", "yes", "on")
     mode = (os.environ.get("DEVKIT_GUARD") or "enforce").strip().lower()
-    if in_worker or mode in ("off", "0", "false", "none") or not payload:
+    if mode in ("off", "0", "false", "none") or not payload:
+        hook.allow()
+    if phase != "post":
+        deny_encrypted_writes(hook)  # applies inside workers too: the encryption follows the host, not the role
+    if in_worker:
         hook.allow()
     if phase == "post":
         handle_post(hook)

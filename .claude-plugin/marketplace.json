@@ -1,7 +1,7 @@
 {
   "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
   "name": "agent-devkit",
-  "description": "Multi-platform, multi-model SDLC workflow suite for Claude Code, ZCode, Codex, Gemini CLI, Antigravity and DeepSeek Harness: thin-hub quota-saving handoff, bidirectional Taste co-evolution, and a shared dynamic slot pool.",
+  "description": "Multi-platform SDLC workflow suite for Claude Code, ZCode, Codex, Gemini CLI, Antigravity and DeepSeek Harness: deterministic guardrails, fresh-context task ledger, bidirectional Taste co-evolution, and a shared local verification slot pool.",
   "owner": {
     "name": "BJXCWL"
   },
@@ -13,7 +13,7 @@
       "author": {
         "name": "BJXCWL"
       },
-      "description": "多平台多模型 SDLC 全生命周期研发套件：主会话定方案、主写代码并终审，大块与可并行的活经 agent-worker 外包；一套技能与护栏同时服务 Claude Code / ZCode / Codex / Gemini CLI / Antigravity / DeepSeek Harness，内置双向 Taste 进化与项目本地适配。"
+      "description": "多平台 SDLC 全生命周期研发套件：单会话端到端覆盖调研、架构、UI/UX、开发、排错、测试与对抗审查；一套技能与护栏同时服务 Claude Code / ZCode / Codex / Gemini CLI / Antigravity / DeepSeek Harness，内置任务账本、本地验证名额池、双向 Taste 进化与项目本地适配。"
     }
   ]
 }

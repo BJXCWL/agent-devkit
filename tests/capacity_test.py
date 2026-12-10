@@ -11,13 +11,31 @@ import time
 import unittest
 from unittest.mock import patch
 
+def find_git_bash():
+    if os.environ.get("DEVKIT_BASH"):
+        return os.environ["DEVKIT_BASH"]
+    if os.name != "nt":
+        return shutil.which("bash")
+    git_exe = shutil.which("git")
+    cands = []
+    if git_exe:
+        gr = Path(git_exe).resolve().parent.parent
+        cands.extend([gr / "bin" / "bash.exe", gr / "usr" / "bin" / "bash.exe"])
+    for base in (os.environ.get("ProgramFiles"), os.environ.get("ProgramFiles(x86)"), os.environ.get("LOCALAPPDATA")):
+        if base:
+            cands.append(Path(base) / "Git" / "bin" / "bash.exe")
+    for c in cands:
+        if c.is_file():
+            return str(c)
+    b = shutil.which("bash")
+    return b if b and "system32" not in b.lower() else None
+
+
 scripts = Path(__file__).resolve().parents[1] / "plugins/devkit/scripts"
-sys.path.insert(0, str(scripts))
-import worker as _devkit_worker
 spec = importlib.util.spec_from_file_location("capacity", scripts / "capacity.py")
 capacity = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(capacity)
-BASH = os.environ.get("DEVKIT_BASH") or _devkit_worker.find_git_bash() or shutil.which("bash")
+BASH = find_git_bash()
 PY = sys.executable
 WORKER = [BASH, str(scripts / "worker.sh")]
 
@@ -120,34 +138,14 @@ class CapacityTest(unittest.TestCase):
                 self.assertEqual(capacity.bounded_command(source.split()), expected.split())
 
     def test_nested_verify_reuses_outer_slot_and_saves_result(self):
-        # The outer process is a fake Codex implementation invoking the real verify entry point.
-        result = subprocess.run([PY, str(scripts / "capacity.py"), "implement",
+        # Outer verify process invoking nested verify must reuse its local slot without self-deadlock.
+        result = subprocess.run([PY, str(scripts / "capacity.py"), "verify",
                                  *WORKER, "verify", *py("raise SystemExit(17)")], env=self.env,
                                 cwd=self.root, timeout=30)
         self.assertEqual(result.returncode, 17)
         output = self.status(self.root)
         self.assertIn("退出码 17", output)
         self.assertIn("执行名额 0/1", output)
-
-    def test_remote_nested_verify_queues_behind_local_build_slot(self):
-        # A remote implement worker running verify must NOT bypass a busy local build slot.
-        a, b = self.root / "local_busy", self.root / "remote_nested"
-        busy = self.hold(a, self.env)
-        try:
-            self.assertTrue(self.wait_for(a / "started"))
-            b.mkdir()
-            quick = dict(self.env, DEVKIT_WAIT_SECONDS="2")
-            res = subprocess.run(
-                [PY, str(scripts / "capacity.py"), "implement", *WORKER, "verify", *py("open('ran','w')")],
-                cwd=b, env=quick, capture_output=True, encoding="utf-8", timeout=30,
-            )
-            self.assertEqual(res.returncode, 75, res.stderr)
-            self.assertIn("名额已满", res.stderr)
-            self.assertFalse((b / "ran").exists())
-        finally:
-            (a / "finish").touch()
-            busy.wait(15)
-            busy.stderr.close()
 
     def hold(self, folder, env):
         folder.mkdir()
@@ -241,8 +239,6 @@ class CapacityTest(unittest.TestCase):
         self.assertEqual(lane("verify", ["bash", "-c", "pwsh -File .ai/verify.ps1 changed -Full"]), "full")
         self.assertEqual(lane("verify", ["pwsh", "-File", ".ai/verify.ps1", "changed", "-PlanOnly"]), "normal")
         self.assertEqual(lane("verify", ["mvn", "test"]), "normal")
-        self.assertEqual(lane("implement", ["codex", "-Full"]), "remote")
-        self.assertEqual(lane("evidence", ["agy"]), "remote")
         for level in ("full", "normal"):
             with patch.object(capacity, "_plan_level", return_value=level):
                 self.assertEqual(lane("verify", ["pwsh", "-File", ".ai/verify.ps1", "changed"]), level)
@@ -312,43 +308,10 @@ class CapacityTest(unittest.TestCase):
         self.assertIn("avail_gb", data)
         self.assertGreaterEqual(data["avail_gb"], 0)
 
-    def test_remote_lane_runs_even_when_local_build_slot_full_and_memory_high(self):
-        a, b = self.root / "A", self.root / "B"
-        busy_build = self.hold(a, self.env)
-        try:
-            self.assertTrue(self.wait_for(a / "started"))
-            b.mkdir()
-            high_mem_env = dict(self.env, DEVKIT_SAMPLE='{"source": "fixture", "cpu": 40, "memory": 88, "avail_gb": 1.2}')
-            self.seed(cpu=40, memory=88, avail_gb=1.2)
-            # Remote implement/evidence is IO-bound: must NOT be blocked by local build slot or 88% RAM.
-            res = subprocess.run([PY, str(scripts / "capacity.py"), "implement", *py("open('ran','w')")],
-                                 cwd=b, env=high_mem_env, capture_output=True, encoding="utf-8", timeout=30)
-            self.assertEqual(res.returncode, 0, res.stderr)
-            self.assertTrue((b / "ran").exists())
-        finally:
-            (a / "finish").touch()
-            busy_build.wait(15)
-            busy_build.stderr.close()
-
-    def test_extra_coding_dispatch_waits_for_free_ram(self):
-        # 写代码派工交回后还要在本机编译、跑自检：已有一个在跑时，可用内存不够就不再开新的
-        writer, reader = {"command": "agent-worker"}, {"command": "只读调查"}
-        self.seed(cpu=30, memory=90, avail_gb=2.0)
-        note, _ = capacity.admission_note(self.state, 4, [writer], remote=True, implement=True)
-        self.assertIn("可用内存 2.0 GB", note or "")
-        self.assertIsNone(capacity.admission_note(self.state, 4, [], remote=True, implement=True)[0], "第一个照开")
-        self.assertIsNone(capacity.admission_note(self.state, 4, [reader], remote=True, implement=True)[0], "只读调查不算")
-        self.assertIsNone(capacity.admission_note(self.state, 4, [writer], remote=True)[0], "只读调查本身不受限")
-        self.seed(cpu=30, memory=60, avail_gb=6.0)
-        self.assertIsNone(capacity.admission_note(self.state, 4, [writer], remote=True, implement=True)[0])
-        note, _ = capacity.admission_note(self.state, 2, [writer, writer], remote=True, implement=True)
-        self.assertIn("写代码任务已占用 2/2", note or "")
-
     def test_avail_gb_prevents_pagefile_thrashing(self):
         low_avail = {"source": "fixture", "cpu": 20, "memory": 70, "avail_gb": 1.0}
         self.assertTrue(capacity.pressure(low_avail, running=0, lane_kind="normal"))
         self.assertTrue(capacity.pressure(low_avail, running=0, lane_kind="full"))
-        self.assertFalse(capacity.pressure(low_avail, running=0, lane_kind="remote"))
         ok_avail = {"source": "fixture", "cpu": 20, "memory": 70, "avail_gb": 4.0}
         self.assertFalse(capacity.pressure(ok_avail, running=0, lane_kind="normal"))
         self.assertFalse(capacity.pressure(ok_avail, running=0, lane_kind="full"))
@@ -363,7 +326,6 @@ class CapacityTest(unittest.TestCase):
             self.assertEqual(capacity.elastic_jobs(running_local=2), 1)
             self.assertEqual(capacity.priority_flag("normal"), capacity.BELOW_NORMAL_PRIORITY_CLASS)
             self.assertEqual(capacity.priority_flag("full"), capacity.BELOW_NORMAL_PRIORITY_CLASS)
-            self.assertEqual(capacity.priority_flag("remote"), 0)
 
     def test_node_memory_cap_preserves_explicit_override(self):
         env_default = dict(self.env)
@@ -480,14 +442,13 @@ class CapacityTest(unittest.TestCase):
         self.assertEqual(capacity.job_priority({"DEVKIT_QUEUE_PRIORITY": "normal"}, fin), (0, ""))
         self.assertEqual(capacity.job_priority({"DEVKIT_QUEUE_PRIORITY": "high"}, self.root), (1, "指定"))
 
-    def test_normal_job_yields_only_to_higher_priority_in_same_group(self):
-        ahead = {"id": "fin", "owner": os.getpid(), "queued": time.time(), "lane": "remote",
+    def test_normal_job_yields_to_higher_priority_job(self):
+        ahead = {"id": "fin", "owner": os.getpid(), "queued": time.time(), "lane": "normal",
                  "priority": 1, "priority_label": "财务"}
         (self.state / "wait-fin.json").write_text(json.dumps(ahead), encoding="utf-8")
-        note = capacity.yield_note(self.state, {"id": "me", "lane": "remote", "priority": 0})
+        note = capacity.yield_note(self.state, {"id": "me", "lane": "normal", "priority": 0})
         self.assertIn("让行：财务任务优先", note)
-        self.assertIsNone(capacity.yield_note(self.state, {"id": "me", "lane": "normal", "priority": 0}))
-        self.assertIsNone(capacity.yield_note(self.state, {"id": "me2", "lane": "remote", "priority": 1}))
+        self.assertIsNone(capacity.yield_note(self.state, {"id": "me2", "lane": "normal", "priority": 1}))
 
     def test_waiting_priority_job_starts_before_earlier_normal_job(self):
         project = self.priority_project()

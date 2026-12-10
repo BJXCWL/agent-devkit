@@ -12,8 +12,7 @@ $ARGUMENTS
 本技能融合 **三层验证金字塔（编译构建 → 单元测试 → 自动化浏览器 E2E）**、**Playwright / `webapp-testing` 最佳实践** 与 **Verification Before Completion（实证铁律）**。详细定位器优先级、防 Flaky 规则、控制台/网络监听与测试补写模板见同目录 [test-strategy.md](references/test-strategy.md)。
 
 1. **摸底测试基座与已有验证证明**：
-   - 遵循 `${CLAUDE_PLUGIN_ROOT}/references/handoff-protocol.md` 省额原则：补写或修复少量用例 Claude 直接写；成批编写或要长时间调通的 E2E 才经 `worker.sh implement` 派给 `agent-worker`，并要求其在派工内自测跑通；Claude 侧跑 `worker.sh verify` 时只读退出码与失败摘要（截断全量构建/测试日志），不把长日志灌满主上下文。
-   - 盘点项目构建与测试脚本（`package.json`、`pyproject.toml`、`pom.xml`、`Cargo.toml`、`playwright.config.*` 等），确认本次改动影响范围与对应测试层。
+   - 盘点项目构建与测试脚本（`package.json`、`pyproject.toml`、`pom.xml`、`Cargo.toml`、`playwright.config.*` 等），确认本次改动影响范围与对应测试层；跑验证时只取退出码与失败摘要，避免长日志撑满上下文。
    - 先运行 `/devkit:status` 查看本目录最近验证记录：仅在工作树、Git 版本、命令与环境完全一致且退出码为 `0` 时可复用；含新改动或无法确认时必须重跑。
 2. **Layer 1 · 编译、类型与构建测试（Compile & Build Gate）**：
    - 优先执行最快反馈的静态与编译闸门（如 `tsc --noEmit`、`vite/next build`、`mvn test-compile`、`go build`、`cargo check`、`pyright`），先拦截语法、类型契约与打包产物问题：
@@ -26,22 +25,12 @@ $ARGUMENTS
      ```bash
      bash "${CLAUDE_PLUGIN_ROOT}/scripts/worker.sh" verify <单元测试命令>
      ```
-   - 需要**补写或修复测试用例**时，少量的直接写；成批或要长时间调通的经共享名额池派工编写（遵循行为断言与边界覆盖，禁止只测 Mock 调用次数走过场）：
-     ```bash
-     DEVKIT_TASK=T-01 bash "${CLAUDE_PLUGIN_ROOT}/scripts/worker.sh" implement <<'DEVKIT_TASK'
-     写明被测模块、核心行为与边界场景、断言要求与运行命令
-     DEVKIT_TASK
-     ```
+   - 补写或修复测试用例时，遵循行为断言与边界覆盖，禁止只测 Mock 调用次数走过场。
 4. **Layer 3 · 端到端测试与自动化浏览器操作（Browser E2E）**：
    - 涉及前端页面、核心用户链路、表单提交流程或视觉回归时，使用 Playwright（或项目既有的浏览器测试/MCP 工具）在真实浏览器中走通关键路径：
      - **服务生命周期**：优先复用当前工作树已运行的本地开发/预览服务；若需拉起临时服务，确保测试结束后彻底回收（严禁指向生产环境）。
      - **语义定位器与零 Flaky**：严格使用 `getByRole` / `getByLabel` / `getByText` / `getByTestId`，**禁止脆性 CSS class 链与硬编码 `waitForTimeout()`**；等待接口或状态变化使用 Web-First 断言与 `waitForResponse`。
-     - **零报错监听与失败取证**：显式监听 `pageerror`、`console` error 与关键请求 4xx/5xx；失败时收集截图与 Trace（存放于 `.gitignore` 忽略的结果目录，不污染仓库），必要时将渲染截图送 `agy` 做多模态视觉走查：
-       ```bash
-       DEVKIT_AGY_MODEL=default bash "${CLAUDE_PLUGIN_ROOT}/scripts/worker.sh" evidence <<'DEVKIT_TASK'
-       写明 E2E 渲染截图路径及需核查的布局、交互状态或视觉回归点
-       DEVKIT_TASK
-       ```
+     - **零报错监听与失败取证**：显式监听 `pageerror`、`console` error 与关键请求 4xx/5xx；失败时收集截图与 Trace（存放于 `.gitignore` 忽略的结果目录，不污染仓库），必要时直接查看渲染截图核查布局与交互状态。
      - 运行 Playwright / E2E 套件同样经共享名额池执行：
        ```bash
        bash "${CLAUDE_PLUGIN_ROOT}/scripts/worker.sh" verify npx playwright test <目标 spec>

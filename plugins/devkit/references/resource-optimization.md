@@ -1,6 +1,6 @@
 # 本地资源调度与多会话编译测试提速指南
 
-> 目标：在 16 线程 / 32 GB 级别的开发机上同时运行多个 Claude Code 会话与本地编译/测试时，**做到「单会话跑得快、多会话不互踩、前台交互零卡顿、绝不触发磁盘换页雪崩」**。
+> 目标：在 16 线程 / 32 GB 级别的开发机上同时运行多个 Agent 会话与本地编译/测试时，**做到「单会话跑得快、多会话不互踩、前台交互零卡顿、绝不触发磁盘换页雪崩」**。
 
 ---
 
@@ -8,10 +8,10 @@
 
 | 卡顿根因 | 表现 | DevKit 调度解法（`capacity.py`） |
 | :--- | :--- | :--- |
-| **1. 远程派工与本地编译混抢名额** | `implement`/`evidence` 几乎只等网络 API，却和本地编译抢槽位并白等 15s 缓冲，或被 85% 内存红线挡死 | **三通道隔离**：`remote`（远程派工/查证，高并发 + 2s 缓冲，仅内存 ≥96% 暂缓）与 `normal`（定向构建/单测）、`full`（全量测试/E2E）彻底解耦 |
+| **1. 全量套件阻塞短验证** | 一条长耗时的全量回归或 E2E 占满槽位，拖慢所有会话的定向编译与单测 | **双通道隔离**：`normal`（定向构建/单测，动态自调上限）与 `full`（全量测试/E2E，独立单槽）彻底解耦，互不压低上限 |
 | **2. 编译进程抢占前台 P-Core** | `tsc` / `vite` / `mvn` / `cargo` 以普通优先级跑满全部性能核，导致 IDE、终端、浏览器明显掉帧卡顿 | **后台优先级降级**：本地 `verify` 默认以 `BELOW_NORMAL` 优先级启动（`DEVKIT_PRIORITY` 可调）——机器空闲仍吃满多核，前台一有操作立刻礼让 |
 | **3. 可用内存不足触发换页雪崩** | 剩余可用物理内存 < 2 GB 时再起编译/浏览器 E2E，触发系统疯狂写虚拟内存（Pagefile Thrashing），整机卡死几十秒 | **剩余可用内存硬门槛 + Node/JVM 软限 + 低内存诊断**：实时检测 `avail_gb`；为 Node 自动设 `--max-old-space-size=3072`、为 Maven/Gradle 自动设 `-Xmx2048m` 且关闭常驻 Gradle Daemon（`-Dorg.gradle.daemon=false`）；可用内存 < 4 GB 时 `/devkit:status` 自动列出常驻内存 Top 5 进程，并提供 `worker.sh clean [--apply]` 清理过期状态与排查 |
-| **4. 单会话被一刀切锁死单核** | 空闲独占机器时仍被强制 `CARGO_BUILD_JOBS=1` / `CMAKE_BUILD_PARALLEL_LEVEL=1`，单次编译慢 2–3 倍 | **弹性配核（Elastic Budget）**：当前无其他本地构建时给 `2–4` 核全速编译；检测到多会话并发构建时自动收缩为 `1` 核，兼顾单任务速度与多任务稳定性 |
+| **4. 单会话被一刀切锁死单核** | 空闲独占机器时仍被强制 `CARGO_BUILD_JOBS=1` / `CMAKE_BUILD_PARALLEL_LEVEL=1`，单次编译慢 2–3 倍 | **弹性配核（Elastic Budget）**：当前无其他本地构建时给 `2–6` 核全速编译；检测到多会话并发构建时自动收缩为 `1` 核，兼顾单任务速度与多任务稳定性 |
 | **5. 多 Worktree 重复冷编译** | 每个 Git worktree 独立冷编依赖树、重复拉包，拖慢编译并吃双倍磁盘 | **自动跨 Worktree 共享构建缓存**：`capacity.py` 通过 `git rev-parse --git-common-dir` 自动将同一主仓库的多个 worktree 指向共享 `CARGO_TARGET_DIR`、`GOCACHE`、`CCACHE_DIR`/`SCCACHE_DIR`、`UV`/`PIP`/`RUFF` 与 `npm`/`yarn` 缓存（默认开启，`DEVKIT_SHARED_CACHE=0` 可关） |
 
 ---
@@ -20,9 +20,8 @@
 
 | 变量 | 默认值 | 说明 |
 | :--- | :--- | :--- |
-| `DEVKIT_REMOTE_SLOTS` | `max(4, hw_cap × 2)` | 远程模型派工通道（`implement` / `evidence`）并发上限 |
 | `DEVKIT_MAX_SLOTS` | 动态计算 | 本地定向构建/测试通道（`normal`）并发上限 |
-| `DEVKIT_BUILD_JOBS` | 弹性（空闲 2–4 / 并发 1） | 强制指定单个本地构建任务的并发线程数（注入 `CMAKE`/`CTEST`/`CARGO`/`RAYON`） |
+| `DEVKIT_BUILD_JOBS` | 弹性（空闲 2–6 / 并发 1） | 强制指定单个本地构建任务的并发线程数（注入 `CMAKE`/`CTEST`/`CARGO`/`RAYON`） |
 | `DEVKIT_PRIORITY` | `below_normal` | 本地构建/测试进程优先级：`below_normal`（推荐）/ `idle` / `normal` |
 | `DEVKIT_MIN_AVAIL_GB` | `1.5` / `2.5` / `3.0` | 本地构建启动所需的最低剩余可用物理内存（GB），防磁盘换页卡死 |
 | `DEVKIT_NODE_MEM_MB` | `3072`（全量 `4096`） | 未配置 `NODE_OPTIONS` 时自动附加的 `--max-old-space-size` 上限（MB） |

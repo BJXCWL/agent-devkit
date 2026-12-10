@@ -1,6 +1,6 @@
 {
   "name": "agent-devkit",
   "version": "{{VERSION}}",
-  "description": "多模型 SDLC 全生命周期工程套件（agent-devkit 的 Gemini CLI 扩展）：12 个 devkit-* 技能 + BeforeAgent 自动路由 + BeforeTool 安全护栏，与其他 Agent 平台共享名额池与任务账本。",
+  "description": "多平台 SDLC 全生命周期工程套件（agent-devkit 的 Gemini CLI 扩展）：13 个 devkit-* 技能 + BeforeAgent 自动路由 + BeforeTool 安全护栏，与其他 Agent 平台共享本地验证名额池与任务账本。",
   "contextFileName": "GEMINI.md"
 }

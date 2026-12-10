@@ -20,7 +20,7 @@ argument-hint: "[plan | prototype <html路径> | demo]"
      bash "${CLAUDE_PLUGIN_ROOT}/scripts/worker.sh" brief plan .devkit-plan.json --prototype prototype.html -o .devkit-review.html --open
      ```
 2. **已有 HTML 原型注入零侵入标注浮层**：
-   - 给 `uiux` 或 `agent-worker` 生成的任意静态/交互 HTML 原型一键挂上「交互 / 标组件 / 框区域 / 改文案 / 复制 Delta」浮动工具条：
+   - 给 `uiux` 或本地生成的任意静态/交互 HTML 原型一键挂上「交互 / 标组件 / 框区域 / 改文案 / 复制 Delta」浮动工具条：
      ```bash
      bash "${CLAUDE_PLUGIN_ROOT}/scripts/worker.sh" brief prototype <原型.html> --title "<页面名>" -o .devkit-proto-review.html --open
      ```

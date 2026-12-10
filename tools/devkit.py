@@ -59,8 +59,6 @@ LABELS = {
     "antigravity": "Antigravity", "dsh": "DeepSeek Harness",
 }
 SKILL_NAMES = "discover|architect|uiux|dev|debug|test|review|taste|diagram|doctor|status|brief|adapt"
-ENV_FLAGS = {"TASK": "--task", "RESUME": "--resume", "MODEL": "--model",
-             "EXECUTOR": "--executor", "AGY_MODEL": "--agy-model"}
 
 
 # ----------------------------------------------------------------------------------------------
@@ -124,76 +122,28 @@ class Ctx:
         self.shell = shell or default_shell()
 
 
-def _env_to_flags(prefix: str) -> tuple[str, str]:
-    """`DEVKIT_TASK=T-01 DEVKIT_MODEL=visual ` -> ('--task T-01 --model visual', leftover-env)."""
-    flags, rest = [], []
-    for key, val in re.findall(r"DEVKIT_([A-Z_]+)=(\S+)", prefix):
-        flag = ENV_FLAGS.get(key)
-        (flags.append(f"{flag} {val}") if flag else rest.append(f"DEVKIT_{key}={val}"))
-    return " ".join(flags), " ".join(rest)
-
-
-def _convert_heredocs(text: str, ctx: Ctx) -> str:
-    """Turn bash heredoc task briefs inside fenced code into PowerShell here-string pipes."""
-    if ctx.shell != "powershell":
-        return text
-    fence = re.compile(r"(?P<ind>[ \t]*)```(?:bash|sh)?\n(?P<body>.*?)\n(?P=ind)```", re.S)
-    heredoc = re.compile(r"^(?P<ind>[ \t]*)(?P<cmd>.+?)\s*<<-?\s*'(?P<tag>\w+)'\n(?P<doc>.*?)\n[ \t]*(?P=tag)[ \t]*$", re.S | re.M)
-
-    def fix_block(m: re.Match) -> str:
-        body = m.group("body")
-        if "<<" not in body:
-            return m.group(0)
-        new = heredoc.sub(lambda h: f"{h['ind']}@'\n{h['doc']}\n{h['ind']}'@ | {h['cmd']}", body)
-        return f"{m.group('ind')}```powershell\n{new}\n{m.group('ind')}```"
-
-    return fence.sub(fix_block, text)
-
-
 def render_text(text: str, ctx: Ctx) -> str:
     text = text.replace("\r\n", "\n")
     text = text.replace("${CLAUDE_PLUGIN_ROOT}", ctx.root)
     worker_sh = re.escape(f'bash "{ctx.root}/scripts/worker.sh"')
-    # env-prefixed worker.sh calls -> python worker.py <action> --flags
-    def env_call(m: re.Match) -> str:
-        flags, rest = _env_to_flags(m.group("env"))
-        head = f"{rest} " if rest else ""
-        return f'{head}python "{ctx.worker}" {m.group("act")}' + (f" {flags}" if flags else "")
-    text = re.sub(rf"(?P<env>(?:DEVKIT_[A-Z_]+=\S+\s+)+){worker_sh}\s+(?P<act>\w+)", env_call, text)
     text = re.sub(worker_sh, f'python "{ctx.worker}"', text)
-    text = _convert_heredocs(text, ctx)
-    # agent-worker sub-commands have native worker.py equivalents (no Git Bash shebang trouble)
-    text = re.sub(r"agent-worker --task (\S+) --handover", rf'python "{ctx.worker}" handover --task \1', text)
-    for sub in ("review", "verdict", "models"):
-        text = text.replace(f"agent-worker --{sub}", f'python "{ctx.worker}" {sub}')
-    # prose env knobs -> CLI flags
-    text = re.sub(r"`DEVKIT_(MODEL|EXECUTOR|AGY_MODEL|TASK|RESUME)=([^`]*)`",
-                  lambda m: f"`{ENV_FLAGS[m.group(1)]} {m.group(2)}`", text)
     text = re.sub(r"worker\.sh\b", "worker.py", text)
     # Claude-plugin namespace -> flat skill names
     text = re.sub(r"/devkit:(\w+)", r"devkit-\1", text)
     text = re.sub(r"`devkit:(\w+)`", r"`devkit-\1`", text)
     text = text.replace("$ARGUMENTS", "（用户本轮的请求）")
-    # host-specific wording
-    if ctx.shell == "powershell":
-        text = text.replace("用带单引号的 heredoc，分隔符选不会出现在正文中的",
-                            "任务单用 PowerShell 单引号 here-string（`@'` 起、`'@` 顶格收）经管道传入，或写入临时文件传 `--brief-file`")
-        text = text.replace("heredoc", "here-string")
-    else:
-        text = text.replace("用带单引号的 heredoc，分隔符选不会出现在正文中的",
-                            "用带单引号的 heredoc（或 `--brief-file`），分隔符选不会出现在正文中的")
     text = text.replace("放 `run_in_background` 跑", "放后台运行").replace("放 `run_in_background` 运行", "后台运行")
     text = text.replace("`run_in_background`", "后台运行")
     text = text.replace("用 Bash 从", "用终端从")
-    text = text.replace("Thin-Claude", "Thin-Hub").replace("Claude 主会话", "主会话")
+    text = text.replace("Claude 主会话", "主会话")
     text = re.sub(r" ?Claude ?(?=仅|上下文|编码上下文|会话|发起|只复核|复核|的每一份额度)", "主会话", text)
     # remaining "Claude as the hub" wording (CLI lists such as "Python、Claude、Codex" stay untouched)
     text = text.replace("多个 Claude Code 会话", "多个 Agent 会话").replace("Claude Code", "主会话 Agent")
     text = re.sub(r"(?<![、\w])Claude(?![\w.\-、])", "主会话", text)
     text = re.sub(r" ?(?:`/clear` 或 `/compact`|`/clear`) ?", "新开会话或压缩上下文", text)
     # sibling-skill references: `discover` -> `devkit-discover`, "先用 discover" -> "先用 devkit-discover"
-    # (not inside slash lists such as ledger kinds `backend`/`uiux`/`test`, nor agent-worker modes `plan` / `review`)
-    text = re.sub(rf"(?<![/`])(?<!`plan` / )`({SKILL_NAMES})`(?!/)", r"`devkit-\1`", text)
+    # (not inside slash lists such as ledger kinds `backend`/`uiux`/`test`)
+    text = re.sub(rf"(?<![/`])`({SKILL_NAMES})`(?!/)", r"`devkit-\1`", text)
     text = re.sub(rf"(先用|再用|交给|交棒给|进入|用) ({SKILL_NAMES})(?![\w-])", r"\1 devkit-\2", text)
     return text
 
@@ -382,11 +332,16 @@ def merge_hooks(plan: Plan, path: Path, ours: dict, remove_only: bool = False) -
 # ----------------------------------------------------------------------------------------------
 # platform installers
 # ----------------------------------------------------------------------------------------------
-def install_bundle(plan: Plan, layout: Layout, platform: str, force: bool) -> None:
-    root = layout.bundle_dir(platform)
+def install_bundle(plan: Plan, layout: Layout, platform: str, force: bool, root: Path | None = None) -> None:
+    root = root if root is not None else layout.bundle_dir(platform)
+    if root is None:
+        raise ValueError(f"{platform} 没有插件目录")
     ctx = Ctx(platform, root)
     if root.exists():
-        plan.remove_tree(root, None if _owned(root) else layout.backups)
+        # SyncPlan must keep the target in place so it can compare writes and prune stale files.
+        # Regular installs retain the existing backup-and-replace behaviour for foreign bundles.
+        backup_root = None if isinstance(plan, SyncPlan) or _owned(root) else layout.backups
+        plan.remove_tree(root, backup_root)
     copy_scripts(plan, root)
     write_references(plan, root, ctx)
     write_skills(plan, root / "skills", ctx, force=True, wipe_owned=False)
@@ -418,6 +373,9 @@ def install(platform: str, layout: Layout, plan: Plan, hooks: bool, rules: bool,
         return
     if platform in ("antigravity", "gemini"):
         install_bundle(plan, layout, platform, force)
+        if platform == "antigravity":
+            for t3_root in _t3_antigravity_plugin_dirs(layout.home):
+                install_bundle(plan, layout, platform, force, root=t3_root)
         if platform == "gemini":
             plan.note("Gemini CLI：重启后 `/extensions list` 应能看到 agent-devkit；技能与钩子随扩展加载。")
         return
@@ -579,6 +537,15 @@ def _claude_cache_dirs(home: Path) -> list[Path]:
     return dirs
 
 
+def _t3_antigravity_plugin_dirs(home: Path) -> list[Path]:
+    providers = home / ".t3" / "userdata" / "providers" / "antigravity"
+    if not providers.is_dir():
+        return []
+    return [d / "config" / "plugins" / "devkit"
+            for d in sorted(providers.iterdir())
+            if d.is_dir() and (d / "config").is_dir()]
+
+
 def render_shared_rules(text: str, source: Path, label: str, worker: str, memory_index: Path | None) -> str:
     text = text.replace("\r\n", "\n").strip("\n")
     text = re.sub(r"/devkit:(\w+)", r"devkit-\1", text)
@@ -588,7 +555,6 @@ def render_shared_rules(text: str, source: Path, label: str, worker: str, memory
         f"> 原文写给 Claude Code，在 {label} 里按同义理解：Read / Grep / Glob 指本工具的读文件与搜索；"
         "`run_in_background` 指后台运行；技能（Skill）指同名技能，devkit 技能叫 `devkit-<阶段>`，"
         f"`worker.sh <动作>` 用 `python \"{worker}\" <动作>`；子 Agent 没有就自己做。",
-        "> 被上位 Agent 派活时（提示开头写明），以派活边界为准：本段里主会话的派工、合并、验收、ONES 流转等职责不适用。",
     ]
     if memory_index is not None and memory_index.is_file():
         pre.append(f"> Claude Code 在本项目记下的偏好与事实：`{posix(memory_index)}`（一行一条，开工按需读相关条目，照做）。")
@@ -628,9 +594,11 @@ def sync(layout: Layout, plan: SyncPlan, project: Path | None, project_if_marked
         if (home / ".codex").is_dir():
             install("codex", layout, plan, hooks=False, rules=(home / ".codex" / "AGENTS.md").exists(), force=False)
             plan.prune_roots.add(Path(os.path.abspath(layout.runtime)))
-        # 3) Antigravity bundle
+        # 3) Antigravity bundles
         if (home / ".gemini" / "config" / "plugins" / "devkit").is_dir():
-            install("antigravity", layout, plan, hooks=False, rules=False, force=False)
+            install_bundle(plan, layout, "antigravity", force=False)
+        for t3_root in _t3_antigravity_plugin_dirs(home):
+            install_bundle(plan, layout, "antigravity", force=False, root=t3_root)
     # 4) one set of personal rules for every host
     src = home / ".claude" / "CLAUDE.md"
     if src.is_file():

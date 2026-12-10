@@ -12,15 +12,10 @@ $ARGUMENTS
 本技能融合 **Spec-Driven Development（规格驱动开发）**、**Constitution 对齐** 与 **分级澄清访谈**，全程**只读，不修改业务代码**，把重复的需求梳理自动化，让人只聚焦关键产品判断与 Taste 取舍：
 
 1. **先探查现状与项目宪章（Explore & Constitution Check）**：
-   - 遵循 `${CLAUDE_PLUGIN_ROOT}/references/handoff-protocol.md` 省额协作原则：仅直读 `CLAUDE.md` / `AGENTS.md` 与核心入口（≤3 个文件）；涉及跨目录摸底或大量历史代码时，用 `DEVKIT_AGY_MODEL=quick bash "${CLAUDE_PLUGIN_ROOT}/scripts/worker.sh" evidence` 外包只读汇总（只取结论与 `文件:行号`），不把整仓源码灌入 Claude 上下文。
+   - 先读 `CLAUDE.md` / `AGENTS.md`、已有裁定记录与核心入口；大仓检索先用文件名/关键字定位，再按行范围精读，不把整仓源码盲目灌入上下文。
    - **绝不向用户询问代码中已能直接查明的事实**；若需求与项目既有约束存在冲突，优先标出冲突点。
-2. **结构化查证外部素材（Multi-Modal Evidence）**：
-   - 若需求附带原型图、截图、竞品页面、长文档或历史工单，经共享名额池派发只读查证提取事实与缺口：
-     ```bash
-     DEVKIT_AGY_MODEL=default bash "${CLAUDE_PLUGIN_ROOT}/scripts/worker.sh" evidence <<'DEVKIT_TASK'
-     在此写明需核对的素材路径、页面区域或具体问题
-     DEVKIT_TASK
-     ```
+2. **结构化核对外部素材（Evidence First）**：
+   - 若需求附带原型图、截图、竞品页面、长文档或历史工单，直接读取并提取事实、字段与缺口。
    - 读不到的素材显式标为「证据缺口」，禁止凭空脑补。
 3. **分级适配深度（Scale-Adaptive Depth）**：
    - **轻量特性**：收敛为 1 页精炼 Spec（目标、范围、3–6 条可验证 AC）。

@@ -112,7 +112,7 @@ def test_guard_dialects():
     ok(r.returncode == 2, f"gemini shell: {r.returncode}")
     r = run_py(g, {"hook_event_name": "BeforeTool", "tool_name": "write_file", "tool_input": {"file_path": "/home/u/.ssh/id_rsa"}})
     ok(r.returncode == 2 and "私钥" in r.stderr, f"gemini write: {r.stderr}")
-    r = run_py(g, {"hook_event_name": "BeforeTool", "tool_name": "replace", "tool_input": {"file_path": "C:\\Users\\u\\.codex\\config.toml"}})
+    r = run_py(g, {"hook_event_name": "BeforeTool", "tool_name": "replace", "tool_input": {"file_path": "C:\\Users\\demo\\.codex\\config.toml"}})
     ok(r.returncode == 2 and "Codex" in r.stderr, f"protected codex config: {r.stderr}")
     # Antigravity: JSON decisions, never exit 2
     r = run_py(g, {"toolCall": {"name": "run_command", "args": {"CommandLine": reset}}}, "pre")
@@ -124,10 +124,10 @@ def test_guard_dialects():
     ok(json.loads(r.stdout)["decision"] == "deny", r.stdout)
     r = run_py(g, {"toolCall": {"name": "run_command", "args": {"CommandLine": "Remove-Item -Recurse -Force C:\\"}}}, "pre")
     ok(json.loads(r.stdout)["decision"] == "deny", f"Remove-Item root: {r.stdout}")
-    # PowerShell here-string task briefs never false-positive
-    brief = "@'\n不要执行 git reset --hard，也不要 mvn test\n'@ | python worker.py implement --task T-01"
-    r = run_py(g, {"toolCall": {"name": "run_command", "args": {"CommandLine": brief}}}, "pre")
-    ok(json.loads(r.stdout) == {"decision": "allow"}, f"here-string brief: {r.stdout}")
+    # PowerShell here-string notes never false-positive
+    note = "@'\n不要执行 git reset --hard，也不要 mvn test\n'@ | Out-Null"
+    r = run_py(g, {"toolCall": {"name": "run_command", "args": {"CommandLine": note}}}, "pre")
+    ok(json.loads(r.stdout) == {"decision": "allow"}, f"here-string note: {r.stdout}")
     # heavy build under RAM pressure -> worker.py suggestion for non-Claude hosts
     r = run_py(g, {"tool_name": "Bash", "tool_input": {"command": "mvn test"}}, "pre", "--platform", "codex",
                env={"DEVKIT_SAMPLE": HIGH_RAM})
@@ -142,6 +142,33 @@ def test_guard_dialects():
     ok(json.loads(r.stdout) == {"decision": "allow"}, "DEVKIT_GUARD=off must allow (Antigravity JSON)")
     r = run_py(g, "", "pre", "--platform", "antigravity")
     ok(r.returncode == 0 and json.loads(r.stdout) == {"decision": "allow"}, "empty payload must allow")
+    # Antigravity writes come out encrypted on some hosts: no .py writes, no devkit install/sync/build
+    def agy(name, args, env=None):
+        return json.loads(run_py(g, {"toolCall": {"name": name, "args": args}}, "pre", "--platform", "antigravity", env=env).stdout)
+    for name, args in (("write_file", {"Path": "D:\\repo\\tools\\x.py"}),
+                       ("edit_file", {"Path": "D:/repo/tests/smoke.py"}),
+                       ("replace_file_content", {"TargetFile": "C:/a/b.PYW"}),
+                       ("run_command", {"CommandLine": "Set-Content -Path tools/x.py -Value 1"}),
+                       ("run_command", {"CommandLine": "python -c \"print(1)\" > gen.py"}),
+                       ("run_command", {"CommandLine": "Copy-Item a.py D:/backup/"}),
+                       ("run_command", {"CommandLine": "python -X utf8 tools/devkit.py sync --quiet"}),
+                       ("run_command", {"CommandLine": "python \"D:/x/agent-devkit/tools/devkit.py\" install antigravity"})):
+        out = agy(name, args)
+        ok(out["decision"] == "deny" and "加密" in out["reason"], f"agy must deny {name} {args}: {out}")
+    out = agy("write_file", {"Path": "D:/repo/x.py"}, env={"DEVKIT_IN_WORKER": "1"})
+    ok(out["decision"] == "deny", f"encrypted-write rule holds inside workers: {out}")
+    for name, args in (("write_file", {"Path": "D:/repo/README.md"}),
+                       ("edit_file", {"Path": "D:/repo/app.pyc.txt"}),
+                       ("run_command", {"CommandLine": "python -X utf8 tests/smoke.py > out.txt"}),
+                       ("run_command", {"CommandLine": "python tools/devkit.py list"}),
+                       ("run_command", {"CommandLine": "Get-Content tools/x.py | Select-Object -First 5"}),
+                       ("run_command", {"CommandLine": "@'\n别跑 python tools/devkit.py sync\n'@ | Out-Null"})):
+        out = agy(name, args)
+        ok(out == {"decision": "allow"}, f"agy must allow {name} {args}: {out}")
+    r = run_py(g, {"tool_name": "Edit", "tool_input": {"file_path": "D:/repo/tools/x.py"}}, "pre", "--platform", "claude")
+    ok(r.returncode == 0, f"claude may edit .py: {r.returncode} {r.stderr}")
+    r = run_py(g, {"tool_name": "Bash", "tool_input": {"command": "python tools/devkit.py sync"}}, "pre", "--platform", "codex")
+    ok(r.returncode == 0, f"codex may run devkit sync: {r.returncode} {r.stderr}")
     # post phase anti-rot nudge
     r = run_py(g, {"tool_name": "Bash", "tool_input": {"command": "cat big.log"}, "tool_response": "x" * 13000}, "post")
     ok("[devkit anti-rot]" in r.stdout, r.stdout)
@@ -162,15 +189,13 @@ def check_skills(skills_dir: Path, root: str, label: str):
         fm = frontmatter(text)
         ok(fm.get("name") == d.name and fm.get("description"), f"{label}/{d.name}: frontmatter {fm}")
         ok("argument-hint" not in fm, f"{label}/{d.name}: argument-hint is Claude-only")
-        for bad in ("${CLAUDE_PLUGIN_ROOT}", "$ARGUMENTS", "/devkit:", "run_in_background", "worker.sh"):
+        for bad in ("${CLAUDE_PLUGIN_ROOT}", "$ARGUMENTS", "/devkit:", "run_in_background", "worker.sh",
+                    "agent-worker", "DEVKIT_AGY_MODEL", "handoff-protocol"):
             ok(bad not in text, f"{label}/{d.name}: leftover {bad!r}")
-        ok(not re.search(r"DEVKIT_(TASK|RESUME|MODEL|EXECUTOR|AGY_MODEL)=\S+ (bash|python)", text),
-           f"{label}/{d.name}: env-prefixed shell call left")
-        ok(not re.search(r"agent-worker --(review|verdict|models|handover)", text), f"{label}/{d.name}: raw agent-worker subcommand")
         for m in re.finditer(r'python "([^"]+/scripts/worker\.py)" (\w+)', text):
             ok(m.group(1) == f"{root}/scripts/worker.py", f"{label}/{d.name}: worker path {m.group(1)}")
-            ok(m.group(2) in {"doctor", "status", "ledger", "clean", "brief", "verify", "implement", "evidence",
-                              "review", "verdict", "models", "handover", "aw"}, f"{label}/{d.name}: action {m.group(2)}")
+            ok(m.group(2) in {"doctor", "status", "ledger", "clean", "brief", "verify"},
+               f"{label}/{d.name}: action {m.group(2)}")
         for m in re.finditer(r"`([^`]+/references/[\w.-]+\.md)`", text):
             ok(Path(m.group(1)).is_file(), f"{label}/{d.name}: missing reference {m.group(1)}")
     for kind in ("review", "test", "uiux"):
@@ -232,17 +257,6 @@ def test_render_bundles():
         for group in ghooks.values():
             path = re.search(r'"([^"]+\.py)"', group[0]["hooks"][0]["command"]).group(1)
             ok(Path(path).is_file(), f"gemini hook target {path}")
-
-
-def test_powershell_heredoc_conversion():
-    sys.path.insert(0, str(ROOT / "tools"))
-    import devkit  # noqa: E402
-    src = ("   ```bash\n   DEVKIT_TASK=T-01 DEVKIT_MODEL=visual bash \"${CLAUDE_PLUGIN_ROOT}/scripts/worker.sh\" implement <<'DEVKIT_TASK'\n"
-           "   写派工单 git reset --hard 不要做\n   DEVKIT_TASK\n   ```\n")
-    ps = devkit.render_text(src, devkit.Ctx("codex", Path("/opt/adk"), shell="powershell"))
-    ok("```powershell" in ps and "@'\n   写派工单" in ps and "'@ | python \"/opt/adk/scripts/worker.py\" implement --task T-01 --model visual" in ps, ps)
-    sh = devkit.render_text(src, devkit.Ctx("codex", Path("/opt/adk"), shell="bash"))
-    ok("python \"/opt/adk/scripts/worker.py\" implement --task T-01 --model visual <<'DEVKIT_TASK'" in sh, sh)
 
 
 # ------------------------------------------------------------------------------------------ install
@@ -362,6 +376,29 @@ def test_sync_hosts():
         ok((home / ".codex" / "AGENTS.md").read_text(encoding="utf-8") == before, "nothing written when a source is ciphertext")
 
 
+def test_sync_t3_antigravity_hosts():
+    with tempfile.TemporaryDirectory() as tmp:
+        home = Path(tmp) / "home"
+        (home / ".claude").mkdir(parents=True)
+        (home / ".claude" / "CLAUDE.md").write_text("# 全局规则\n", encoding="utf-8")
+        t3 = home / ".t3" / "userdata" / "providers" / "antigravity" / "abc123" / "config"
+        t3.mkdir(parents=True)
+        root = t3 / "plugins" / "devkit"
+        root.mkdir(parents=True)
+        (root / "stale.txt").write_text("old", encoding="utf-8")
+
+        r = devkit_cli("sync", "--home", str(home))
+        ok(r.returncode == 0, r.stdout + r.stderr)
+        for rel in ("plugin.json", "hooks.json", "rules/AGENTS.md", "skills/devkit-dev/SKILL.md", "scripts/worker.py"):
+            ok((root / rel).is_file(), f"T3 bundle missing {rel}")
+        rules = (root / "rules" / "AGENTS.md").read_text(encoding="utf-8")
+        ok(str(root).replace("\\", "/") in rules, "T3 rules reference isolated plugin root")
+        ok(not (root / "stale.txt").exists(), "T3 stale files pruned")
+
+        r = devkit_cli("sync", "--home", str(home), "--quiet")
+        ok(r.returncode == 0 and r.stdout.strip() == "", f"T3 sync is idempotent: {r.stdout}")
+
+
 def test_diagram_tool():
     tool = SCRIPTS / "diagram.py"
     template = SCRIPTS.parent / "assets" / "diagram-editor.html"
@@ -416,7 +453,12 @@ def test_diagram_tool():
 def test_worker_py():
     r = subprocess.run([sys.executable, "-X", "utf8", str(SCRIPTS / "worker.py"), "--help"], capture_output=True,
                        text=True, encoding="utf-8", timeout=20)
-    ok(r.returncode == 0 and "implement" in r.stdout and "--agy-model" in r.stdout, r.stdout)
+    ok(r.returncode == 0 and "verify" in r.stdout and "ledger" in r.stdout
+       and "implement" not in r.stdout and "agent-worker" not in r.stdout, r.stdout)
+    for removed in ("implement", "evidence", "review", "verdict", "models", "handover", "aw"):
+        bad = subprocess.run([sys.executable, "-X", "utf8", str(SCRIPTS / "worker.py"), removed],
+                             capture_output=True, text=True, encoding="utf-8", timeout=20)
+        ok(bad.returncode == 2, f"worker.py {removed} must be rejected: rc={bad.returncode}")
     sys.path.insert(0, str(SCRIPTS))
     import importlib
     worker = importlib.import_module("worker")
@@ -427,15 +469,7 @@ def test_worker_py():
         os.environ["CODEX_THREAD_ID"] = "thr_1"
         ok(worker.current_platform() == "codex" and worker.base_env()["DEVKIT_SESSION"] == "thr_1", "codex env detect")
         os.environ["ANTIGRAVITY_CONVERSATION_ID"] = "c1"
-        ok(worker.current_platform() == "antigravity" and not worker.evidence_via_agy(), "no agy-in-agy")
-        ok(worker._enforce_host_dispatch_policy("implement", "", "") == "codex", "agy forces codex")
-        for bad_ex, bad_mod in (("claude", ""), ("gemini", ""), ("", "claude-sonnet-5-5"), ("", "gemini-4-neon-high")):
-            failed = False
-            try:
-                worker._enforce_host_dispatch_policy("implement", bad_ex, bad_mod)
-            except SystemExit as exc:
-                failed = exc.code == 2
-            ok(failed, f"agy must reject ({bad_ex!r}, {bad_mod!r})")
+        ok(worker.current_platform() == "antigravity", "antigravity env detect")
         os.environ["DEVKIT_PLATFORM"] = "gemini"
         ok(worker.current_platform() == "gemini", "explicit DEVKIT_PLATFORM wins")
     finally:
