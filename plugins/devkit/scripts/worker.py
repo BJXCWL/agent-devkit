@@ -177,7 +177,7 @@ def main(argv: list[str] | None = None) -> int:
             "用法: python worker.py <子命令> [参数...]\n"
             "  doctor                                  宿主平台、本地 CLI、护栏与工作区诊断\n"
             "  status                                  本地验证名额池、任务账本进度与本目录最近验证记录\n"
-            "  ledger <init|add|start|rework|done|fact|stats|capsule|status|clear> ...\n"
+            "  ledger <init|add|start|rework|done|fact|pending|stats|capsule|status|clear> ...\n"
             "  clean [--apply]                         清理过期槽位状态与高内存诊断\n"
             "  brief <plan|prototype|demo> ...         生成单文件 HTML 架构/原型交互评审台\n"
             "  verify <命令> [参数...]                  经共享名额池限流运行构建/测试（verify.ps1 直跑）"

@@ -101,7 +101,7 @@ def hint(platform: str, skill: str, label: str) -> str:
     verb = "先调用 Skill" if platform in NAMESPACED else "请先读取并遵循技能"
     return (
         f"[devkit route] 这条请求像「{label}」：{verb} `{skill_ref(platform, skill)}`，"
-        "项目 CLAUDE.md / AGENTS.md 有「devkit 适配」节的照它的命令和门走。只是提问、闲聊或判断不符时忽略本提示。"
+        "先按项目 CLAUDE.md / AGENTS.md 的「devkit 适配」执行。需求或续做先查 ledger pending，核对场景覆盖和已有能力。只是提问、闲聊或判断不符时忽略本提示。"
     )
 
 

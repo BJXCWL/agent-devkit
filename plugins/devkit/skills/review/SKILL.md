@@ -5,6 +5,8 @@ argument-hint: "[目标提交、分支、时间窗口或验收条件]"
 ---
 审查目标为 $ARGUMENTS（自动触发时为本次开发的改动）。先读项目 `CLAUDE.md` / `AGENTS.md` 的「devkit 适配」节（格式见 `${CLAUDE_PLUGIN_ROOT}/references/project-adapter.md`）：节里写的审查命令、档位和机检照跑，结论与本技能核查合并输出；节里没写的按本技能默认做。若本机存在 Taste 档案，按 `${CLAUDE_PLUGIN_ROOT}/references/taste-loop.md` 兼顾用户关注点与工程硬红线校准。默认审查当前工作区的暂存、未暂存变更和任务相关新增文件；若指定提交、分支、时间窗口（如近 N 天 `--since` 提交）或多仓根目录，先盘点涉及仓库并核对比较基线。
 
+每项需求（含续做）先按 `${CLAUDE_PLUGIN_ROOT}/references/requirement-coverage.md` 核对，已完成的检查复用证据。独立反查遗漏场景、复用证据和旧限制依据，按相关主题运行 `ledger pending check <主题>`。只读列出未决项与影响，不能把受影响场景判为通过。
+
 本技能融合 **Two-Stage Adversarial Review（规格门 → 对抗破防）**、**Silent Failure Hunter（静默失败猎手）**、**First-Principles 100x Lens（第一性原理破框与砍半审视）** 与 **Confidence Scoring ≥ 80 高信噪比过滤**，且**全程只读，保持工作区与 git 状态不变**。详细标尺见同目录 [review-rubric.md](references/review-rubric.md)。
 
 1. **先盘范围后精读，加装防空转刹车**：

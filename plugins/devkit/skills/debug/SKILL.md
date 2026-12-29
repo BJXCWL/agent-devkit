@@ -9,6 +9,8 @@ $ARGUMENTS
 
 开工先读项目 `CLAUDE.md` / `AGENTS.md` 的「devkit 适配」节（格式见 `${CLAUDE_PLUGIN_ROOT}/references/project-adapter.md`）：节里写了的环节（排查假线索目录、缺陷方案与审核门、验证、审查、合并验收、汇报）按项目写的执行，没写的按本技能默认做；项目的事实类技能照常加载。
 
+每项需求（含续做）先按 `${CLAUDE_PLUGIN_ROOT}/references/requirement-coverage.md` 核对，已完成的检查复用证据。对照故障样本与应当成功的相邻场景，核查旧限制的依据、同类修复和未决问题，避免把旧断言当业务结论。
+
 本技能严格执行 **Systematic Debugging（系统化调试）** 与 **Verification Before Completion（完成前实证）** 铁律：**没有稳定复现不猜因，没有实证根因不改码，没有最终实测不宣称已修复**。
 
 1. **收集证据与建立最小复现（Phase 1 · Reproduce First）**：

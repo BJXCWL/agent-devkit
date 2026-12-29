@@ -9,6 +9,8 @@ $ARGUMENTS
 
 开工先读项目 `CLAUDE.md` / `AGENTS.md` 的「devkit 适配」节（格式见 `${CLAUDE_PLUGIN_ROOT}/references/project-adapter.md`）：节里写了的环节（产物位置与模板、自检命令、审核门、汇报）按项目写的执行，没写的按本技能默认做；项目的事实类技能照常加载。若本机存在 Taste 档案，按 `${CLAUDE_PLUGIN_ROOT}/references/taste-loop.md` 对齐架构品味并在触碰工程红线时主动校准。
 
+每项需求（含续做）先按 `${CLAUDE_PLUGIN_ROOT}/references/requirement-coverage.md` 核对，已完成的检查复用证据。按场景对比复用、扩展与另做的前提和副作用。把相关待定编号、受影响的设计和验证方式写进现有方案。
+
 本技能融合 **Plan Before Code**、**多方案 ADR 权衡**、**类型/不变量契约先行** 与 **DAG 原子任务拆解**，全程**只读，不修改业务代码**：
 
 1. **摸清系统边界与隐式耦合**：

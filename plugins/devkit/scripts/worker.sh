@@ -61,5 +61,5 @@ case "$action" in
     for a in "$@"; do [[ $a == *verify.ps1 ]] && exec "$@"; done
     [[ -n $PY ]] || die '找不到 python。' 127
     exec "$PY" "$runner" verify "$@" ;;
-  *) die '用法: bash worker.sh doctor | status | ledger <init|add|start|rework|done|fact|stats|capsule|status|clear> ... | clean [--apply] | brief <plan|prototype|demo> ... | verify 命令 [参数]' ;;
+  *) die '用法: bash worker.sh doctor | status | ledger <init|add|start|rework|done|fact|pending|stats|capsule|status|clear> ... | clean [--apply] | brief <plan|prototype|demo> ... | verify 命令 [参数]' ;;
 esac

@@ -16,6 +16,7 @@ CLI (invoked via `bash worker.sh ledger ...`):
   ledger rework <id> "<reason>" [--session "<sid>"]
   ledger done <id> [--session "<sid>"] [--verdict "通过"] [--executor <who>] [--model <m>] [--note "<summary>"]
   ledger fact "<repo invariant or pitfall>"
+  ledger pending [list --all | add | resolve | check]  (see pending --help)
   ledger stats [--kind <kind>] [--all-repos] [--json]
   ledger capsule
   ledger status [--quiet-empty]
@@ -172,6 +173,8 @@ def file_lock(lock_file: Path):
                     break
                 except OSError:
                     time.sleep(0.05)
+            else:
+                raise TimeoutError(f"账本仍在使用中：{lock_file}")
         else:
             import fcntl
             fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
@@ -205,6 +208,7 @@ def save_json(path: Path, data: dict) -> None:
         except PermissionError:
             time.sleep(0.05)
     os.unlink(tmp.name)
+    raise PermissionError(f"无法写入账本 {path}")
 
 
 def now_ts() -> float:
@@ -730,6 +734,108 @@ def render_stats_report(records: list, all_repos: bool = False, as_json: bool = 
     return "\n".join(lines)
 
 
+def pending_path(common: Path) -> Path:
+    """Independent of task resets. Linked worktrees share their primary checkout's workspace."""
+    project = common.parent if common.name == ".git" else common
+    override = os.environ.get("DEVKIT_LEDGER_ROOT", "").strip()
+    if override and not Path(override).is_dir():
+        raise SystemExit("DEVKIT_LEDGER_ROOT 目录不存在，无法确定待定事项归属")
+    if not override:
+        for parent in (project, *project.parents):
+            if (parent / ".ai" / "specs").is_dir():
+                project = parent
+                break
+    return devkit_state_dir() / "pending" / f"{repo_key(project)}.json"
+
+
+def required_text(value: str) -> str:
+    value = value.strip()
+    if not value or not value.isprintable():
+        raise argparse.ArgumentTypeError("请提供非空的单行文字")
+    return value
+
+
+def pending_key(value: str) -> str:
+    if not re.fullmatch(r"[\w.-]{1,64}", value):
+        raise argparse.ArgumentTypeError("主题和编号用文字、数字、点、下划线或短横线，最多 64 字")
+    return value.casefold()
+
+
+def pending_parser(sub) -> None:
+    cmd = sub.add_parser("pending", help="按项目跟踪跨会话待定事项，默认列出未决项")
+    actions = cmd.add_subparsers(dest="action")
+    actions.add_parser("list").add_argument("--all", action="store_true", help="包括已裁定事项")
+    for name in ("add", "resolve", "check"):
+        p = actions.add_parser(name)
+        p.add_argument("scope", type=pending_key, help="稳定的业务主题，跨需求沿用")
+        if name == "check":
+            continue
+        p.add_argument("key", type=pending_key)
+        p.add_argument("question" if name == "add" else "decision", type=required_text)
+        if name == "add":
+            p.add_argument("--impact", type=required_text, required=True)
+        p.add_argument("--source", type=required_text, required=True, help="问题来源或裁定依据")
+
+
+def read_pending(path: Path) -> dict:
+    try:
+        records = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(records, dict) or not all(
+            isinstance(row, dict) and {"question", "impact", "source"} <= row.keys()
+            and ("decision" in row) == ("evidence" in row)
+            for row in records.values()
+        ):
+            raise ValueError("格式无效")
+        return records
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as exc:
+        raise SystemExit(f"无法核对待定事项，请检查 {path}：{exc}") from exc
+
+
+def run_pending(args, path: Path, parser) -> None:
+    if args.action in ("add", "resolve"):
+        key = f"{args.scope}/{args.key}"
+        with file_lock(path.with_suffix(".lock")):
+            records = read_pending(path)
+            if args.action == "add":
+                if key in records:
+                    parser.error(f"{key} 已存在，请核对原记录，勿覆盖")
+                records[key] = dict(question=args.question, impact=args.impact, source=args.source, created=now_str())
+            else:
+                if key not in records or "decision" in records[key]:
+                    parser.error(f"未找到待定的 {key}，请用 pending list --all 核对")
+                records[key].update(decision=args.decision, evidence=args.source, resolved=now_str())
+            save_json(path, records)
+        print(f"{key} 已登记" if args.action == "add" else f"{key} 已记录裁定")
+        return
+
+    count = 0
+    for key, row in read_pending(path).items():
+        if args.action == "check" and key.partition("/")[0] != args.scope:
+            continue
+        resolved = "decision" in row
+        if resolved and not getattr(args, "all", False):
+            continue
+        print(f"[{'已裁定' if resolved else '待定'}] {key}  {row['question']}（{row['source']}）")
+        print(f"  影响：{row['impact']}")
+        if resolved:
+            print(f"  结论：{row['decision']}（{row['evidence']}）")
+        count += 1
+    if not count:
+        print("没有匹配的待定事项" if args.action != "check" else f"{args.scope} 没有未决项")
+    elif args.action == "check":
+        raise SystemExit(1)
+
+
+def pending_summary(path: Path) -> str:
+    keys = [k for k, v in read_pending(path).items() if "decision" not in v]
+    if not keys:
+        return ""
+    return f"待定 {len(keys)} 项（{', '.join(keys[:3])}），用 {_worker_cli()} ledger pending 查看并核对相关范围。"
+
+
+
 def main() -> None:
     for s in (sys.stdout, sys.stderr):
         try:
@@ -740,6 +846,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(prog="worker.sh ledger")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
+    pending_parser(sub)
     p_init = sub.add_parser("init")
     p_init.add_argument("goal")
     p_init.add_argument("--spec", default="")
@@ -790,6 +897,13 @@ def main() -> None:
 
     args = parser.parse_args()
     wt, common = resolve_ledger_target(Path.cwd())
+    if args.cmd == "pending":
+        run_pending(args, pending_path(common), parser)
+        return
+    if args.cmd in ("status", "capsule"):
+        reminder = pending_summary(pending_path(common))
+        if reminder:
+            print(reminder)
     jpath = ledger_path(common)
     lock = jpath.with_suffix(".lock")
     ts = now_ts()
@@ -803,7 +917,7 @@ def main() -> None:
             mirror = wt / ".devkit" / "tasks.md"
             if mirror.exists():
                 mirror.unlink()
-            print("已清空当前仓库的活动任务切片账本与 .devkit/tasks.md（历史耗时考核指标仍保留在 task-metrics.jsonl）。")
+            print("已清空当前仓库的活动任务切片账本与 .devkit/tasks.md（待定事项与历史耗时记录保留）。")
             return
 
         if args.cmd == "stats":
@@ -832,7 +946,10 @@ def main() -> None:
             return
 
         if args.cmd == "capsule":
-            print(build_capsule(data, wt))
+            capsule = build_capsule(data, wt)
+            if reminder:
+                capsule = "\n".join(capsule.splitlines()[:MAX_CAPSULE_LINES - 1])
+            print(capsule)
             return
 
         if args.cmd == "init":

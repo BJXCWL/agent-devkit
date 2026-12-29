@@ -122,6 +122,10 @@ Agent DevKit 将 **7 阶段软件开发生命周期（SDLC）技能**、**确定
 
 ---
 
+## 每项需求的场景与跨会话跟踪
+
+按[场景、复用与待定事项](plugins/devkit/references/requirement-coverage.md)核对正常与边界结果、已有能力和历史问题。用 `python plugins/devkit/scripts/worker.py ledger pending` 查看当前项目未决项。切换目标或清空切片保留待定记录，`status`、`capsule` 提醒续查。
+
 ## 快速安装
 
 ### 1. Claude Code（推荐通过 GitHub 插件市场）

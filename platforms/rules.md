@@ -18,3 +18,7 @@
 - **7 阶段 SDLC**：`devkit-discover`（需求调研） · `devkit-architect`（架构方案） · `devkit-uiux`（UI/UX 设计） · `devkit-dev`（开发实现） · `devkit-debug`（系统化排错） · `devkit-test`（全层测试） · `devkit-review`（对抗审查）
 - **设计与画图**：`devkit-diagram`（离线可编辑 HTML 架构 / 部署 / 流程图：只写 JSON，`python "{{ROOT}}/scripts/diagram.py" build <data.json> -o <图>.html` 校验后注入模板）；生命周期文档模板（PRD / SRS / Design Doc / arc42 / ADR / 测试计划 / 发布说明 / 复盘）见 `{{ROOT}}/references/sdlc-templates.md`
 - **进化与运维**：`devkit-taste`（Taste 进化） · `devkit-doctor`（环境诊断） · `devkit-status`（名额与账本状态） · `devkit-brief`（单文件 HTML 评审台） · `devkit-adapt`（项目规则融合诊断）
+
+## 每项需求都要核对
+
+含小改、修复和跨会话续做。开工按 `{{ROOT}}/references/requirement-coverage.md` 执行，运行 `python "{{WORKER}}" ledger pending`，查历史待定项、对照正常与边界场景、先找可复用能力。交付前逐项对证据，按相关主题检查待定项，无关问题不阻塞。

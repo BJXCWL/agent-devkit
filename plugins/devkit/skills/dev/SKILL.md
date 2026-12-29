@@ -9,6 +9,8 @@ $ARGUMENTS
 
 开工先读项目 `CLAUDE.md` / `AGENTS.md` 的「devkit 适配」节（格式见 `${CLAUDE_PLUGIN_ROOT}/references/project-adapter.md`）：节里写了的环节（规模分级、产物、审核门、验证、审查、合并验收、汇报）按项目写的执行，没写的按下面的默认做；项目的事实类技能（仓库、模块、环境）照常加载。若本机存在 Taste 档案，按 `${CLAUDE_PLUGIN_ROOT}/references/taste-loop.md` 适配代码与协作习惯；验收收尾若出现稳定新偏好或校准跃迁，给出 1 行可选沉淀提示。
 
+每项需求（含续做）先按 `${CLAUDE_PLUGIN_ROOT}/references/requirement-coverage.md` 核对，已完成的检查复用证据。小改和直接开发也先核对场景、复用证据和历史待定项。实现时保留已完成部分，交付前逐个相关主题运行 `ledger pending check <主题>`，核对未决项。
+
 1. **摸底与定验收契约（Explore & Plan）**：
    - 若上游已有 `discover` 规格、`architect` 方案或 `uiux` 设计约束，严格继承其契约；需求为空或关键边界不清时先按 `discover` 的判据决定问还是按假设继续。
    - 读项目约定、相关入口与已有测试，记录 `git status`、原有 diff（含暂存）及未跟踪文件。先找现有实现、调用方、数据模型、相邻测试和相似写法，没找到现有实现不动手写新代码。

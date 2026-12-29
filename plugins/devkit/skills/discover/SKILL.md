@@ -9,7 +9,9 @@ $ARGUMENTS
 
 开工先读项目 `CLAUDE.md` / `AGENTS.md` 的「devkit 适配」节（格式见 `${CLAUDE_PLUGIN_ROOT}/references/project-adapter.md`）：节里写了的环节（规模、产物、审核门、提问）按项目写的执行，没写的按本技能默认做；项目的事实类技能照常加载。若本机存在 Taste 档案，按 `${CLAUDE_PLUGIN_ROOT}/references/taste-loop.md` 适配个人偏好，并在触碰工程红线时用 Respect → Contrast → Co-Decide 校准。
 
-本技能融合 **Spec-Driven Development（规格驱动开发）**、**Constitution 对齐** 与 **分级澄清访谈**，全程**只读，不修改业务代码**，把重复的需求梳理自动化，让人只聚焦业务领域的判断（口径、范围、优先级、用户可见行为）；架构与实现问题不问人，按 `${CLAUDE_PLUGIN_ROOT}/references/sdlc-templates.md` §0.5 由 Agent 自我讨论定案：
+每项需求（含续做）先按 `${CLAUDE_PLUGIN_ROOT}/references/requirement-coverage.md` 核对，已完成的检查复用证据。列出会改变结果的交叉场景、相邻能力与未决问题的依据。先把待定项带入验收条件，再决定问什么。
+
+本技能融合 **Spec-Driven Development（规格驱动开发）**、**Constitution 对齐** 与 **分级澄清访谈**，对业务代码只读，待定事项登记在本机 DevKit 账本，用户要求全程只读时只列出待定项，把重复的需求梳理自动化，让人只聚焦业务领域的判断（口径、范围、优先级、用户可见行为）；架构与实现问题不问人，按 `${CLAUDE_PLUGIN_ROOT}/references/sdlc-templates.md` §0.5 由 Agent 自我讨论定案：
 
 1. **先探查现状与项目宪章（Explore & Constitution Check）**：
    - 先读 `CLAUDE.md` / `AGENTS.md`、已有裁定记录与核心入口；大仓检索先用文件名/关键字定位，再按行范围精读，不把整仓源码盲目灌入上下文。

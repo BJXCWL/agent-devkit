@@ -9,6 +9,8 @@ $ARGUMENTS
 
 开工先读项目 `CLAUDE.md` / `AGENTS.md` 的「devkit 适配」节（格式见 `${CLAUDE_PLUGIN_ROOT}/references/project-adapter.md`）：节里写的验证命令与分级替代下面各层的默认命令，验收层级与证据位置照项目写的；没写的按本技能默认做。放在 `verify` 后遇到 `verify.ps1` 也会原样直跑、不重复占名额。
 
+每项需求（含续做）先按 `${CLAUDE_PLUGIN_ROOT}/references/requirement-coverage.md` 核对，已完成的检查复用证据。对照场景核查结果和不应改变的部分，验证复用路径及下游。交付前按相关主题运行 `ledger pending check <主题>`，标明未决或未验项。
+
 本技能融合 **三层验证金字塔（编译构建 → 单元测试 → 自动化浏览器 E2E）**、**Playwright / `webapp-testing` 最佳实践** 与 **Verification Before Completion（实证铁律）**。详细定位器优先级、防 Flaky 规则、控制台/网络监听与测试补写模板见同目录 [test-strategy.md](references/test-strategy.md)。
 
 1. **摸底测试基座与已有验证证明**：
